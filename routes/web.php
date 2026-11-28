@@ -540,6 +540,7 @@ Route::middleware(['auth:web', 'permission'])->group(function () {
     Route::get('/plans/upgrade-options', [PlanController::class, 'getUpgradePlans'])->name('plans.upgrade.options');
     Route::post('/plans/razorpay/create-order', [PlanController::class, 'createRazorpayOrder'])->name('plans.razorpay.createOrder');
     Route::post('/plans/razorpay/verify', [PlanController::class, 'verifyRazorpayPayment'])->name('plans.razorpay.verify');
+    Route::post('/plans/process-renewal', [PlanController::class, 'processRenewalDirect'])->name('plans.processRenewalDirect');
     Route::get('/plans/invoice/pdf/{id?}', [PlanController::class, 'downloadInvoicePdf'])->name('plans.invoice.pdf');
 
 

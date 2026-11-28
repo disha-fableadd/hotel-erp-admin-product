@@ -215,6 +215,20 @@ class PlanController extends Controller
                 $updateData['start_date'] = $tenantStart;
                 $needsUpdate = true;
             }
+
+            // Ensure start_date reflects the active subscription cycle ending on end_date
+            $effectiveCycle = !empty($tenant['billing_cycle']) ? $tenant['billing_cycle'] : ($plan->duration ?: 'month');
+            $activeEndDate = !empty($updateData['end_date']) ? \Carbon\Carbon::parse($updateData['end_date']) : (!empty($plan->end_date) ? \Carbon\Carbon::parse($plan->end_date) : null);
+            if ($activeEndDate) {
+                $expectedCycleStart = str_contains(strtolower($effectiveCycle), 'year')
+                    ? $activeEndDate->copy()->subYear()
+                    : $activeEndDate->copy()->subMonth();
+                $currentActiveStart = !empty($updateData['start_date']) ? \Carbon\Carbon::parse($updateData['start_date']) : (!empty($plan->start_date) ? \Carbon\Carbon::parse($plan->start_date) : null);
+                if (!$currentActiveStart || ($currentActiveStart->diffInDays($activeEndDate) > 35 && !str_contains(strtolower($effectiveCycle), 'year'))) {
+                    $updateData['start_date'] = $expectedCycleStart->format('Y-m-d');
+                    $needsUpdate = true;
+                }
+            }
             if (!empty($tenant['billing_cycle']) && $plan->duration !== (str_contains(strtolower($tenant['billing_cycle']), 'month') ? 'month' : 'year')) {
                 $updateData['duration'] = str_contains(strtolower($tenant['billing_cycle']), 'month') ? 'month' : 'year';
                 $needsUpdate = true;
@@ -344,7 +358,12 @@ class PlanController extends Controller
 
         if ($validated['payment_type'] === 'renewal') {
             $payload['cycles_count'] = (int) ($request->input('cycles_count') ?? 1);
+            $payload['cycles_charged'] = (int) ($request->input('cycles_charged') ?? $payload['cycles_count']);
             $payload['anchor_mode'] = $request->input('anchor_mode', 'keep_anchor_charge_all');
+            $payload['new_end_date'] = $request->input('new_end_date');
+            $payload['renewal_date'] = $request->input('renewal_date');
+            $payload['discount_amount'] = (float) ($request->input('discount_amount') ?? 0);
+            $payload['notes'] = $request->input('notes');
         }
 
         if ($validated['payment_type'] === 'upgrade' && !empty($validated['membership_id'])) {
@@ -396,6 +415,10 @@ class PlanController extends Controller
         $superAdminBase = preg_replace('#/api/tenant/?$#i', '', $apiUrl);
 
         try {
+            $anchorMode = $request->input('anchor_mode', 'keep_anchor_charge_all');
+            $reqNewEndDate = $request->input('new_end_date');
+            $reqRenewalDate = $request->input('renewal_date');
+
             // 1. Verify payment with Super Admin API
             $verifyResp = \Illuminate\Support\Facades\Http::timeout(12)->post("{$superAdminBase}/api/razorpay/verify-payment", [
                 'razorpay_order_id' => $validated['razorpay_order_id'],
@@ -405,6 +428,13 @@ class PlanController extends Controller
                 'payment_type' => $validated['payment_type'],
                 'amount' => $validated['amount'],
                 'billing_cycle' => $validated['billing_cycle'] ?? null,
+                'anchor_mode' => $anchorMode,
+                'renewal_date' => $reqRenewalDate,
+                'new_end_date' => $reqNewEndDate,
+                'cycles_count' => $request->input('cycles_count'),
+                'cycles_charged' => $request->input('cycles_charged'),
+                'discount_amount' => $request->input('discount_amount'),
+                'notes' => $request->input('notes'),
             ]);
 
             if (!$verifyResp->successful() || !$verifyResp->json('success')) {
@@ -443,18 +473,29 @@ class PlanController extends Controller
                 $anchorService = app(\App\Services\BillingAnchorService::class);
                 $schedule = $currentPlan ? $anchorService->calculateRenewalSchedule($currentPlan, $today) : null;
 
-                $newEndDate = $schedule ? $schedule['suggested_end_date'] : $today->copy()->addMonth()->toDateString();
-                $anchorDay = $schedule ? $schedule['billing_anchor_day'] : (int)$today->day;
+                $newEndDate = $reqNewEndDate ? \Carbon\Carbon::parse($reqNewEndDate)->toDateString() : ($schedule ? $schedule['suggested_end_date'] : $today->copy()->addMonth()->toDateString());
+                $anchorDay = ($anchorMode === 'reset_anchor' && $reqRenewalDate)
+                    ? (int)\Carbon\Carbon::parse($reqRenewalDate)->day
+                    : ($schedule ? $schedule['billing_anchor_day'] : (int)($currentPlan->billing_anchor_day ?? $today->day));
 
                 if ($currentPlan) {
-                    $currentPlan->update([
+                    $planUpdates = [
                         'is_active' => 1,
                         'duration' => str_contains($cycle, 'month') ? 'month' : 'year',
-                        // Invariant: Do not overwrite start_date on normal renewals!
                         'end_date' => $newEndDate,
                         'billing_anchor_day' => $anchorDay,
                         'total_amount' => $validated['amount'],
-                    ]);
+                    ];
+
+                    if ($anchorMode === 'reset_anchor') {
+                        $planUpdates['start_date'] = $reqRenewalDate ? \Carbon\Carbon::parse($reqRenewalDate)->toDateString() : $today->toDateString();
+                    } elseif (empty($currentPlan->start_date)) {
+                        $planEnd = \Carbon\Carbon::parse($newEndDate);
+                        $cycleStart = str_contains($cycle, 'month') ? $planEnd->copy()->subMonth() : $planEnd->copy()->subYear();
+                        $planUpdates['start_date'] = $cycleStart->toDateString();
+                    }
+
+                    $currentPlan->update($planUpdates);
 
                     \App\Models\User::where('role', 'admin')->orWhere('id', auth()->id())->update([
                         'plan_id' => $currentPlan->id,
@@ -513,6 +554,113 @@ class PlanController extends Controller
                 'message' => 'Error during payment processing: ' . $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Process renewal directly (Cash / Offline payment or Admin confirmation).
+     */
+    public function processRenewalDirect(Request $request)
+    {
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0',
+            'anchor_mode' => 'nullable|string',
+            'new_end_date' => 'nullable|date',
+            'renewal_date' => 'nullable|date',
+            'cycles_count' => 'nullable|integer',
+            'cycles_charged' => 'nullable|integer',
+            'discount_amount' => 'nullable|numeric',
+            'base_amount' => 'nullable|numeric',
+            'tax_amount' => 'nullable|numeric',
+            'total_amount' => 'nullable|numeric',
+            'payment_method' => 'nullable|string',
+            'notes' => 'nullable|string',
+        ]);
+
+        $tenant = tenant();
+        $clientId = $tenant['client_id'] ?? null;
+        $apiUrl = config('tenant.api_url');
+        $superAdminBase = preg_replace('#/api/tenant/?$#i', '', $apiUrl);
+
+        $today = \Carbon\Carbon::today();
+        $anchorMode = $request->input('anchor_mode', 'keep_anchor_charge_all');
+        $renewalDate = $request->input('renewal_date') ? \Carbon\Carbon::parse($request->input('renewal_date'))->toDateString() : $today->toDateString();
+        
+        $currentPlan = auth()->user()->getActivePlan() 
+            ?? auth()->user()->getLatestPlan() 
+            ?? \App\Models\Plan::latest('id')->first();
+
+        $cycle = $currentPlan ? strtolower(trim((string)$currentPlan->duration)) : 'month';
+        $anchorService = app(\App\Services\BillingAnchorService::class);
+        $schedule = $currentPlan ? $anchorService->calculateRenewalSchedule($currentPlan, $today) : null;
+
+        $newEndDate = $request->input('new_end_date')
+            ? \Carbon\Carbon::parse($request->input('new_end_date'))->toDateString()
+            : ($schedule ? $schedule['suggested_end_date'] : $today->copy()->addMonth()->toDateString());
+
+        $anchorDay = ($anchorMode === 'reset_anchor')
+            ? (int)\Carbon\Carbon::parse($renewalDate)->day
+            : ($schedule ? $schedule['billing_anchor_day'] : (int)($currentPlan->billing_anchor_day ?? $today->day));
+
+        // 1. Update local Plan in client DB
+        if ($currentPlan) {
+            $planUpdates = [
+                'is_active' => 1,
+                'duration' => str_contains($cycle, 'month') ? 'month' : 'year',
+                'end_date' => $newEndDate,
+                'billing_anchor_day' => $anchorDay,
+                'total_amount' => (float)$validated['amount'],
+            ];
+
+            if ($anchorMode === 'reset_anchor') {
+                $planUpdates['start_date'] = $renewalDate;
+            } elseif (empty($currentPlan->start_date)) {
+                $planEnd = \Carbon\Carbon::parse($newEndDate);
+                $cycleStart = str_contains($cycle, 'month') ? $planEnd->copy()->subMonth() : $planEnd->copy()->subYear();
+                $planUpdates['start_date'] = $cycleStart->toDateString();
+            }
+
+            $currentPlan->update($planUpdates);
+
+            \App\Models\User::where('role', 'admin')->orWhere('id', auth()->id())->update([
+                'plan_id' => $currentPlan->id,
+            ]);
+        }
+
+        // 2. Synchronize to Super Admin
+        try {
+            \Illuminate\Support\Facades\Http::timeout(10)->post("{$superAdminBase}/api/tenant/record-renewal", [
+                'client_id' => $clientId,
+                'tenant_id' => $tenant['id'] ?? null,
+                'domain' => $tenant['domain'] ?? request()->getHost(),
+                'amount' => (float)$validated['amount'],
+                'base_amount' => (float)($request->input('base_amount') ?? $validated['amount']),
+                'tax_amount' => (float)($request->input('tax_amount') ?? 0),
+                'unit_amount' => (float)($request->input('unit_amount') ?? 0),
+                'discount_amount' => (float)($request->input('discount_amount') ?? 0),
+                'cycles_count' => (int)($request->input('cycles_count') ?? 1),
+                'cycles_charged' => (int)($request->input('cycles_charged') ?? 1),
+                'anchor_mode' => $anchorMode,
+                'start_date' => $currentPlan->start_date ?? $renewalDate,
+                'end_date' => $newEndDate,
+                'renewal_date' => $renewalDate,
+                'payment_method' => $request->input('payment_method', 'Cash'),
+                'notes' => $request->input('notes', 'Direct renewal from client CRM'),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('processRenewalDirect sync error: ' . $e->getMessage());
+        }
+
+        // 3. Clear tenant host cache
+        if ($tenant && !empty($tenant['domain'])) {
+            app(\App\Services\Tenancy\TenantManager::class)->forgetCachedHost($tenant['domain']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Plan renewed successfully!',
+            'new_end_date' => $newEndDate,
+            'billing_anchor_day' => $anchorDay,
+        ]);
     }
 
     /**
