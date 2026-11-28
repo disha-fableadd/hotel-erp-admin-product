@@ -100,6 +100,7 @@ class AppServiceProvider extends ServiceProvider
                     15 => 'Tax Rates',
                     16 => 'Accounting',
                     17 => 'Inventory',
+                    20 => 'GST Reports',
                     23 => 'Advance Pay',
                     26 => 'Attendance',
                     27 => 'Cash & Bank',
