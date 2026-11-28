@@ -52,6 +52,12 @@ class PlanController extends Controller
                     $table->unsignedBigInteger('plan_id')->nullable()->after('branch_id');
                 });
             }
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('plans') && !\Illuminate\Support\Facades\Schema::hasColumn('plans', 'billing_anchor_day')) {
+                \Illuminate\Support\Facades\Schema::table('plans', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->unsignedTinyInteger('billing_anchor_day')->nullable()->after('duration');
+                });
+            }
         } catch (\Throwable) {}
     }
 
@@ -225,12 +231,20 @@ class PlanController extends Controller
                 $updateData['branch_limit'] = (int)$tenantBranchLimit;
                 $needsUpdate = true;
             }
+            if (!empty($tenant['billing_anchor_day']) && (int)($plan->billing_anchor_day ?? 0) !== (int)$tenant['billing_anchor_day']) {
+                $updateData['billing_anchor_day'] = (int)$tenant['billing_anchor_day'];
+                $needsUpdate = true;
+            }
 
             if ($needsUpdate) {
                 $plan->update($updateData);
                 $plan->refresh();
             }
         }
+
+        // Calculate automatic renewal schedule and overdue cycles
+        $anchorService = app(\App\Services\BillingAnchorService::class);
+        $renewalSchedule = $anchorService->calculateRenewalSchedule($plan);
 
         $paymentHistory = [];
 
@@ -262,7 +276,7 @@ class PlanController extends Controller
             $planHistory = [];
         }
 
-        return view('plans.myplan', compact('user', 'plan', 'planHistory', 'paymentHistory'));
+        return view('plans.myplan', compact('user', 'plan', 'planHistory', 'paymentHistory', 'renewalSchedule'));
     }
 
     /**
@@ -327,6 +341,11 @@ class PlanController extends Controller
                 ? 'Plan renewal payment for ' . ($tenant['client_name'] ?? $user->name)
                 : 'Plan upgrade payment for ' . ($tenant['client_name'] ?? $user->name),
         ];
+
+        if ($validated['payment_type'] === 'renewal') {
+            $payload['cycles_count'] = (int) ($request->input('cycles_count') ?? 1);
+            $payload['anchor_mode'] = $request->input('anchor_mode', 'keep_anchor_charge_all');
+        }
 
         if ($validated['payment_type'] === 'upgrade' && !empty($validated['membership_id'])) {
             $payload['membership_id'] = $validated['membership_id'];
@@ -421,28 +440,19 @@ class PlanController extends Controller
                 }
 
                 $today = \Carbon\Carbon::today();
-                $currentEndDate = ($currentPlan && !empty($currentPlan->end_date)) 
-                    ? \Carbon\Carbon::parse($currentPlan->end_date)->startOfDay() 
-                    : null;
+                $anchorService = app(\App\Services\BillingAnchorService::class);
+                $schedule = $currentPlan ? $anchorService->calculateRenewalSchedule($currentPlan, $today) : null;
 
-                $isActivePlan = ($currentEndDate && $currentEndDate->greaterThanOrEqualTo($today));
-
-                $renewalStartDate = $isActivePlan
-                    ? $currentEndDate->toDateString()
-                    : $today->toDateString();
-
-                $baseDateForExpiry = \Carbon\Carbon::parse($renewalStartDate);
-
-                $newEndDate = (str_contains($cycle, 'month')) 
-                    ? $baseDateForExpiry->copy()->addMonth()->toDateString()
-                    : $baseDateForExpiry->copy()->addYear()->toDateString();
+                $newEndDate = $schedule ? $schedule['suggested_end_date'] : $today->copy()->addMonth()->toDateString();
+                $anchorDay = $schedule ? $schedule['billing_anchor_day'] : (int)$today->day;
 
                 if ($currentPlan) {
                     $currentPlan->update([
                         'is_active' => 1,
                         'duration' => str_contains($cycle, 'month') ? 'month' : 'year',
-                        'start_date' => $renewalStartDate,
+                        // Invariant: Do not overwrite start_date on normal renewals!
                         'end_date' => $newEndDate,
+                        'billing_anchor_day' => $anchorDay,
                         'total_amount' => $validated['amount'],
                     ]);
 

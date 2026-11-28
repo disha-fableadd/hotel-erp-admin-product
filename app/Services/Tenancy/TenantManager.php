@@ -401,6 +401,8 @@ class TenantManager
             'status' => $setup['status'] ?? 'Active',
             'client_status' => data_get($setup, 'client.status', 'Active'),
             'membership_status' => data_get($setup, 'client.membership_status', 'Active'),
+            'start_date' => data_get($setup, 'client.start_date'),
+            'billing_anchor_day' => (int) (data_get($setup, 'client.billing_anchor_day') ?? data_get($setup, 'billing_anchor_day') ?? 0),
             'expiry_date' => data_get($setup, 'client.expiry_date'),
             'plan_name' => $setup['plan_name'] ?? null,
             'max_user' => $setup['max_user'] ?? data_get($setup, 'client.max_user'),
