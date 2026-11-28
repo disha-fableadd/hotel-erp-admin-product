@@ -71,6 +71,11 @@
     </div>
 
     @php
+        $isTenantGst = (bool) (tenant('is_gst') || (tenant('gst_type') === 'withGst'));
+        $tenantGstRate = (float) (tenant('gst_rate') ?? (tenant('gst_percentage') ?? 18));
+        $suggestedEndDateRaw = $sched['suggested_end_date'] ?? null;
+        $previousEndDateRaw = $sched['previous_end_date'] ?? ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('Y-m-d') : \Carbon\Carbon::today()->format('Y-m-d'));
+        $todayRaw = \Carbon\Carbon::today()->format('Y-m-d');
         $planDaysRemaining = 0;
         $isFutureOrToday = false;
         if ($plan->end_date) {
@@ -117,10 +122,16 @@
                     @endif
                 </div>
                 <p class="mb-4 text-capitalize" style="opacity: 0.8; font-size: 14px;">{{ $plan->subtitle ?? '' }}</p>
-                <div class="d-flex gap-4 flex-wrap" style="font-size: 13px; font-weight: 500;">
-                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: {{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</div>
-                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: {{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</div>
-                    <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: {{ $anchorDay }}th of month</div>
+                <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center" style="font-size: 13px; font-weight: 500;">
+                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: <strong>{{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</strong></div>
+                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: <strong>{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</strong></div>
+                    <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: <strong>{{ $anchorDay }}th of month</strong></div>
+                    <div><i class="fas fa-calendar-check" style="color: #ffd166;"></i> New Renewal Date: <strong class="text-white">{{ $extendedRenewalDate }}</strong></div>
+                    <div>
+                        <span class="badge rounded-pill" style="background: rgba(255, 209, 102, 0.25); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.4); padding: 5px 11px; font-size: 12px; font-weight: 600;">
+                            <i class="fas fa-anchor me-1"></i> Renewal Mode: Keep Anchor
+                        </span>
+                    </div>
                     @if($plan->user_limit)
                     <div><i class="fas fa-users" style="color: #ffd166;"></i> User Limit: {{ $plan->user_limit }}</div>
                     @endif
@@ -175,69 +186,137 @@
 
     <!-- Renew Plan Modal -->
     <div class="modal fade" id="renewPlanModal" tabindex="-1" aria-labelledby="renewPlanModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
-                <div class="modal-header text-white" style="background: linear-gradient(135deg, #24355c, #2e4374); border-bottom: none; padding: 20px 24px;">
-                    <h5 class="modal-title fw-bold" id="renewPlanModalLabel">
-                        <i class="fas fa-sync-alt me-2 text-warning"></i> Renew Current Subscription
-                    </h5>
+                <div class="modal-header text-white" style="background: linear-gradient(135deg, #24355c, #2e4374); border-bottom: none; padding: 18px 24px;">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="renewPlanModalLabel">
+                            <i class="fas fa-sync-alt me-2 text-warning"></i> Renew Current Subscription
+                        </h5>
+                        <div class="small text-white-50">Plan: {{ $plan->name }} &nbsp;|&nbsp; Current Cycle: {{ ucfirst($plan->duration ?? 'Monthly') }}</div>
+                    </div>
                     <button type="button" class="btn-close-custom btn-close-white-style" data-bs-dismiss="modal" aria-label="Close">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
                 <div class="modal-body p-4">
-                    <div class="text-center mb-4">
-                        <div class="d-inline-flex align-items-center justify-content-center bg-light text-primary rounded-circle mb-2" style="width: 58px; height: 58px;">
-                            <i class="fas fa-file-invoice-dollar fs-3" style="color: #24355c;"></i>
+                    <!-- Billing Anchor & Renewal Mode Section (Matches Admin Setup Image) -->
+                    <div class="mb-4">
+                        <label class="form-label fw-bold text-dark mb-2" style="font-size: 14px;">
+                            Billing Anchor & Renewal Mode
+                        </label>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <div class="renewal-mode-card active p-3 rounded-3 text-start position-relative" id="modeCardKeepAll" onclick="selectRenewalMode('keep_anchor_charge_all')" style="cursor: pointer; border: 2px solid #ea580c; background-color: #fff7ed; transition: all 0.2s;">
+                                    <div class="fw-bold" style="color: #1e293b; font-size: 13.5px;">Keep Anchor (All)</div>
+                                    <div class="small text-muted mt-1" style="font-size: 12px;">{{ $totalCycles }} cycle{{ $totalCycles > 1 ? 's' : '' }} · Day {{ $anchorDay }}</div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="renewal-mode-card p-3 rounded-3 text-start position-relative" id="modeCardNegotiate" onclick="selectRenewalMode('keep_anchor_negotiate')" style="cursor: pointer; border: 1.5px solid #e2e8f0; background-color: #ffffff; transition: all 0.2s;">
+                                    <div class="fw-bold" style="color: #1e293b; font-size: 13.5px;">Keep Anchor (Negotiate)</div>
+                                    <div class="small text-muted mt-1" style="font-size: 12px;">Waive cycles / discount</div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="renewal-mode-card p-3 rounded-3 text-start position-relative" id="modeCardReset" onclick="selectRenewalMode('reset_anchor')" style="cursor: pointer; border: 1.5px solid #e2e8f0; background-color: #ffffff; transition: all 0.2s;">
+                                    <div class="fw-bold" style="color: #1e293b; font-size: 13.5px;">Reset Anchor</div>
+                                    <div class="small text-muted mt-1" style="font-size: 12px;">Fresh start · Day {{ \Carbon\Carbon::today()->day }}</div>
+                                </div>
+                            </div>
                         </div>
-                        <h4 class="fw-bold mb-1" style="color: #24355c;">{{ $plan->name }}</h4>
-                        <span class="badge bg-light text-secondary border px-3 py-1">Active Plan</span>
                     </div>
 
+                    <!-- Date Selection Row -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold mb-1">Payment / Renewal Date</label>
+                            <div class="input-group">
+                                <input type="date" class="form-control" id="renewalDateInput" value="{{ $todayRaw }}" onchange="onRenewalDateChanged()">
+                                <span class="input-group-text bg-white"><i class="far fa-calendar-alt text-muted"></i></span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold mb-1">New Validity End Date</label>
+                            <div class="input-group">
+                                <input type="date" class="form-control" id="newEndDateInput" value="{{ $suggestedEndDateRaw ?: \Carbon\Carbon::today()->addMonth()->format('Y-m-d') }}" onchange="recalculateTotals()" disabled>
+                                <span class="input-group-text bg-white"><i class="far fa-calendar-alt text-muted"></i></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Pricing & Cycles Controls -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label text-muted small fw-semibold mb-1">Cycles to Charge</label>
+                            <select class="form-select" id="cyclesChargedSelect" onchange="onCyclesChargedChanged()" disabled>
+                                @for($i = 1; $i <= max(1, $totalCycles); $i++)
+                                    <option value="{{ $i }}" {{ $i == $totalCycles ? 'selected' : '' }}>{{ $i }} of {{ $totalCycles }}</option>
+                                @endfor
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-muted small fw-semibold mb-1">Discount (₹)</label>
+                            <input type="number" step="any" min="0" class="form-control" id="discountInput" value="0" disabled oninput="onDiscountInputChanged()">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-muted small fw-semibold mb-1">Final Base (₹)</label>
+                            <input type="number" step="any" min="0" class="form-control" id="finalBaseInput" value="{{ $totalRenewalPayable }}" disabled oninput="onFinalBaseInputChanged()">
+                        </div>
+                    </div>
+
+                    <!-- Unit Price & Payment Method -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold mb-1">Unit Cycle Price</label>
+                            <input type="text" class="form-control bg-light" readonly value="₹{{ number_format($unitRenewalPrice, 2) }} / {{ ucfirst($plan->duration ?? 'Monthly') }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-muted small fw-semibold mb-1">Payment Method</label>
+                            <select class="form-select" id="paymentMethodSelect" onchange="onPaymentMethodChanged()">
+                                <option value="Razorpay" selected>Razorpay Gateway</option>
+                                <option value="Cash">Cash / Offline</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Negotiation Notes / Reason (Optional or when exceptions occur) -->
+                    <div class="mb-3 d-none" id="notesWrapper">
+                        <label class="form-label text-muted small fw-semibold mb-1">Negotiation Notes / Exception Reason</label>
+                        <textarea class="form-control" id="negotiationNotesInput" rows="2" placeholder="e.g. Waived 1 overdue month per admin approval"></textarea>
+                    </div>
+
+                    <!-- Summary & Tax Breakdown Box -->
                     <div class="bg-light rounded p-3 mb-3 border">
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Billing Cycle:</span>
-                            <span class="fw-semibold text-capitalize">{{ $plan->duration ?? '1 Month' }}</span>
+                        <div class="d-flex justify-content-between mb-1" style="font-size: 13.5px;">
+                            <span class="text-muted">Calculated Base Amount:</span>
+                            <span class="fw-semibold text-dark" id="displayBaseAmount">₹{{ number_format($totalRenewalPayable, 2) }}</span>
                         </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Billing Anchor Day:</span>
-                            <span class="fw-semibold text-dark"><i class="fas fa-anchor text-primary me-1"></i> {{ $anchorDay }}th of every month</span>
+                        <div class="d-flex justify-content-between mb-1 {{ $isTenantGst ? '' : 'd-none' }}" id="taxRow" style="font-size: 13.5px;">
+                            <span class="text-muted">GST ({{ $tenantGstRate }}%):</span>
+                            <span class="fw-semibold text-dark" id="displayTaxAmount">₹0.00</span>
                         </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Current Expiry:</span>
-                            <span class="fw-semibold">{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</span>
-                        </div>
-                        @if($overdueCycles > 0)
-                        <div class="d-flex justify-content-between mb-2 text-danger">
-                            <span class="fw-semibold"><i class="fas fa-history me-1"></i> Overdue Catch-up:</span>
-                            <span class="badge bg-danger text-white px-2 py-1 fw-bold">{{ $overdueCycles }} overdue + 1 active = {{ $totalCycles }} cycles</span>
-                        </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Unit Renewal Price:</span>
-                            <span class="fw-semibold text-dark">₹{{ number_format($unitRenewalPrice, 2) }} / cycle</span>
-                        </div>
-                        @endif
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Extended Expiry Date:</span>
-                            <span class="fw-bold text-success">{{ $extendedRenewalDate }}</span>
+                        <div class="d-flex justify-content-between mb-1 d-none text-success" id="discountRow" style="font-size: 13.5px;">
+                            <span class="fw-semibold">Discount Applied:</span>
+                            <span class="fw-bold" id="displayDiscountAmount">- ₹0.00</span>
                         </div>
                         <hr class="my-2">
                         <div class="d-flex justify-content-between align-items-center">
-                            <span class="fw-bold" style="font-size: 16px;">Renewal Payable:</span>
-                            <span class="fw-bold text-primary" style="font-size: 20px; color: #d27936 !important;">₹{{ number_format($totalRenewalPayable, 2) }}</span>
+                            <span class="fw-bold" style="font-size: 15px;">Total Payable:</span>
+                            <span class="fw-bold fs-4" style="color: #ea580c;" id="displayTotalPayable">₹{{ number_format($totalRenewalPayable, 2) }}</span>
                         </div>
                     </div>
 
-                    <div class="alert alert-info py-2 px-3 small d-flex align-items-center mb-0">
+                    <div class="alert alert-info py-2 px-3 small d-flex align-items-center mb-0" id="paymentHintAlert">
                         <i class="fas fa-shield-alt text-info me-2 fs-5"></i>
-                        <span>Secure checkout powered by Razorpay. Plan updates immediately upon verification.</span>
+                        <span id="paymentHintText">Secure checkout powered by Razorpay. Plan updates immediately upon verification.</span>
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-0 px-4 py-3">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn text-white fw-bold px-4" id="btnConfirmRenewal" style="background-color: #24355c;" onclick="processRenewalPayment()">
                         <span class="spinner-border spinner-border-sm me-1 d-none" id="renewalSpinner"></span>
-                        <i class="fas fa-lock me-1"></i> Pay ₹{{ number_format($totalRenewalPayable, 2) }} & Renew
+                        <i class="fas fa-lock me-1"></i> <span id="btnPayText">Pay ₹{{ number_format($totalRenewalPayable, 2) }} & Renew</span>
                     </button>
                 </div>
             </div>
@@ -496,9 +575,16 @@
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
     const currentPlanId = {{ $plan->id ?? 'null' }};
-    const currentRenewalPrice = {{ (float) $totalRenewalPayable }};
-    const currentRenewalCycles = {{ (int) $totalCycles }};
-    const currentBillingDuration = '{{ $plan->duration ?? "year" }}';
+    const currentBillingDuration = '{{ strtolower(trim((string)($plan->duration ?? "month"))) }}';
+    const unitPrice = {{ (float)$unitRenewalPrice }};
+    const maxCycles = {{ max(1, (int)$totalCycles) }};
+    const originalAnchorDay = {{ (int)$anchorDay }};
+    const defaultSuggestedEndDate = '{{ $suggestedEndDateRaw ?: \Carbon\Carbon::today()->addMonth()->format("Y-m-d") }}';
+    const todayDateStr = '{{ $todayRaw }}';
+    const isTenantGst = {{ $isTenantGst ? 'true' : 'false' }};
+    const tenantGstRate = {{ $tenantGstRate }};
+
+    let activeRenewalMode = 'keep_anchor_charge_all';
 
     // Helper for SweetAlert
     function notifyAlert(icon, title, text, callback = null) {
@@ -518,14 +604,213 @@
         }
     }
 
-    // 1. Process Plan Renewal with Razorpay
+    // Select Billing Anchor & Renewal Mode
+    function selectRenewalMode(mode) {
+        activeRenewalMode = mode;
+
+        const cardAll = document.getElementById('modeCardKeepAll');
+        const cardNeg = document.getElementById('modeCardNegotiate');
+        const cardRst = document.getElementById('modeCardReset');
+
+        const activeStyle = 'cursor: pointer; border: 2px solid #ea580c !important; background-color: #fff7ed !important; transition: all 0.2s;';
+        const defaultStyle = 'cursor: pointer; border: 1.5px solid #e2e8f0 !important; background-color: #ffffff !important; transition: all 0.2s;';
+
+        cardAll.style.cssText = (mode === 'keep_anchor_charge_all') ? activeStyle : defaultStyle;
+        cardNeg.style.cssText = (mode === 'keep_anchor_negotiate') ? activeStyle : defaultStyle;
+        cardRst.style.cssText = (mode === 'reset_anchor') ? activeStyle : defaultStyle;
+
+        const cyclesSelect = document.getElementById('cyclesChargedSelect');
+        const discountInput = document.getElementById('discountInput');
+        const finalBaseInput = document.getElementById('finalBaseInput');
+        const newEndDateInput = document.getElementById('newEndDateInput');
+        const renewalDateInput = document.getElementById('renewalDateInput');
+        const notesWrapper = document.getElementById('notesWrapper');
+
+        if (mode === 'keep_anchor_charge_all') {
+            cyclesSelect.value = maxCycles;
+            cyclesSelect.disabled = true;
+            discountInput.value = 0;
+            discountInput.disabled = true;
+            finalBaseInput.value = (unitPrice * maxCycles).toFixed(2);
+            finalBaseInput.disabled = true;
+            newEndDateInput.value = defaultSuggestedEndDate;
+            newEndDateInput.disabled = true;
+            renewalDateInput.value = todayDateStr;
+            notesWrapper.classList.add('d-none');
+        } else if (mode === 'keep_anchor_negotiate') {
+            cyclesSelect.disabled = false;
+            discountInput.disabled = false;
+            finalBaseInput.disabled = false;
+            newEndDateInput.disabled = false;
+            notesWrapper.classList.remove('d-none');
+        } else if (mode === 'reset_anchor') {
+            cyclesSelect.value = 1;
+            cyclesSelect.disabled = true;
+            discountInput.value = 0;
+            discountInput.disabled = false;
+            finalBaseInput.value = unitPrice.toFixed(2);
+            finalBaseInput.disabled = false;
+            newEndDateInput.disabled = false;
+            notesWrapper.classList.remove('d-none');
+
+            // Reset Anchor sets new end date to renewalDate + 1 cycle
+            computeResetAnchorEndDate();
+        }
+
+        recalculateTotals();
+    }
+
+    function computeResetAnchorEndDate() {
+        const renDateStr = document.getElementById('renewalDateInput').value || todayDateStr;
+        const d = new Date(renDateStr);
+        if (currentBillingDuration.includes('year')) {
+            d.setFullYear(d.getFullYear() + 1);
+        } else {
+            d.setMonth(d.getMonth() + 1);
+        }
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        document.getElementById('newEndDateInput').value = `${y}-${m}-${day}`;
+    }
+
+    function onRenewalDateChanged() {
+        if (activeRenewalMode === 'reset_anchor') {
+            computeResetAnchorEndDate();
+        }
+        recalculateTotals();
+    }
+
+    function onCyclesChargedChanged() {
+        const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+        const expectedBase = unitPrice * cycles;
+        const discount = parseFloat(document.getElementById('discountInput').value) || 0;
+        const finalBase = Math.max(0, expectedBase - discount);
+        document.getElementById('finalBaseInput').value = finalBase.toFixed(2);
+        recalculateTotals();
+    }
+
+    function onDiscountInputChanged() {
+        const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+        const expectedBase = unitPrice * cycles;
+        const discount = parseFloat(document.getElementById('discountInput').value) || 0;
+        const finalBase = Math.max(0, expectedBase - discount);
+        document.getElementById('finalBaseInput').value = finalBase.toFixed(2);
+        recalculateTotals();
+    }
+
+    function onFinalBaseInputChanged() {
+        const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+        const expectedBase = unitPrice * cycles;
+        const finalBase = Math.max(0, parseFloat(document.getElementById('finalBaseInput').value) || 0);
+        const discount = Math.max(0, expectedBase - finalBase);
+        document.getElementById('discountInput').value = discount.toFixed(2);
+        recalculateTotals();
+    }
+
+    function onPaymentMethodChanged() {
+        recalculateTotals();
+    }
+
+    function recalculateTotals() {
+        const finalBase = Math.max(0, parseFloat(document.getElementById('finalBaseInput').value) || 0);
+        const discount = Math.max(0, parseFloat(document.getElementById('discountInput').value) || 0);
+        const taxAmount = isTenantGst ? Math.round((finalBase * tenantGstRate / 100) * 100) / 100 : 0;
+        const totalPayable = Math.round((finalBase + taxAmount) * 100) / 100;
+        const method = document.getElementById('paymentMethodSelect').value;
+
+        document.getElementById('displayBaseAmount').textContent = '₹' + finalBase.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        
+        if (isTenantGst) {
+            document.getElementById('displayTaxAmount').textContent = '₹' + taxAmount.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+
+        const discountRow = document.getElementById('discountRow');
+        if (discount > 0) {
+            discountRow.classList.remove('d-none');
+            document.getElementById('displayDiscountAmount').textContent = '- ₹' + discount.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        } else {
+            discountRow.classList.add('d-none');
+        }
+
+        document.getElementById('displayTotalPayable').textContent = '₹' + totalPayable.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        const btnPayText = document.getElementById('btnPayText');
+        const hintText = document.getElementById('paymentHintText');
+
+        if (method === 'Cash') {
+            btnPayText.textContent = 'Confirm Cash Renewal (₹' + totalPayable.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ')';
+            hintText.textContent = 'Direct offline/cash renewal confirmation. Plan updates immediately upon submitting.';
+        } else {
+            btnPayText.textContent = 'Pay ₹' + totalPayable.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' & Renew';
+            hintText.textContent = 'Secure checkout powered by Razorpay. Plan updates immediately upon verification.';
+        }
+    }
+
+    // 1. Process Plan Renewal (Razorpay or Direct Cash)
     function processRenewalPayment() {
         const btn = document.getElementById('btnConfirmRenewal');
         const spinner = document.getElementById('renewalSpinner');
         
+        const cyclesCharged = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+        const discount = parseFloat(document.getElementById('discountInput').value) || 0;
+        const finalBase = parseFloat(document.getElementById('finalBaseInput').value) || 0;
+        const taxAmount = isTenantGst ? Math.round((finalBase * tenantGstRate / 100) * 100) / 100 : 0;
+        const totalPayable = Math.round((finalBase + taxAmount) * 100) / 100;
+        const renewalDate = document.getElementById('renewalDateInput').value || todayDateStr;
+        const newEndDate = document.getElementById('newEndDateInput').value || defaultSuggestedEndDate;
+        const notes = document.getElementById('negotiationNotesInput').value;
+        const paymentMethod = document.getElementById('paymentMethodSelect').value;
+
         btn.disabled = true;
         spinner.classList.remove('d-none');
 
+        // Direct Cash / Offline Payment Flow
+        if (paymentMethod === 'Cash') {
+            fetch("{{ route('plans.processRenewalDirect') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                },
+                body: JSON.stringify({
+                    amount: totalPayable,
+                    total_amount: totalPayable,
+                    base_amount: finalBase,
+                    tax_amount: taxAmount,
+                    unit_amount: unitPrice,
+                    discount_amount: discount,
+                    cycles_count: maxCycles,
+                    cycles_charged: cyclesCharged,
+                    anchor_mode: activeRenewalMode,
+                    renewal_date: renewalDate,
+                    new_end_date: newEndDate,
+                    payment_method: 'Cash',
+                    notes: notes || 'Cash renewal via Client Portal'
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                btn.disabled = false;
+                spinner.classList.add('d-none');
+
+                if (data.success) {
+                    notifyAlert('success', 'Renewal Confirmed!', data.message || 'Subscription renewed successfully.', function() {
+                        window.location.reload();
+                    });
+                } else {
+                    notifyAlert('error', 'Renewal Failed', data.message || 'Failed to process renewal.');
+                }
+            })
+            .catch(err => {
+                btn.disabled = false;
+                spinner.classList.add('d-none');
+                notifyAlert('error', 'Renewal Error', 'Error processing renewal: ' + err.message);
+            });
+            return;
+        }
+
+        // Razorpay Payment Gateway Flow
         fetch("{{ route('plans.razorpay.createOrder') }}", {
             method: 'POST',
             headers: {
@@ -533,9 +818,15 @@
                 'X-CSRF-TOKEN': '{{ csrf_token() }}'
             },
             body: JSON.stringify({
-                amount: currentRenewalPrice,
+                amount: totalPayable,
                 payment_type: 'renewal',
-                cycles_count: currentRenewalCycles,
+                cycles_count: maxCycles,
+                cycles_charged: cyclesCharged,
+                anchor_mode: activeRenewalMode,
+                renewal_date: renewalDate,
+                new_end_date: newEndDate,
+                discount_amount: discount,
+                notes: notes,
                 description: 'Plan Renewal: {{ addslashes($plan->name ?? "Subscription") }}'
             })
         })
@@ -574,8 +865,15 @@
                         razorpay_payment_id: response.razorpay_payment_id,
                         razorpay_signature: response.razorpay_signature,
                         payment_type: 'renewal',
-                        amount: currentRenewalPrice,
-                        billing_cycle: currentBillingDuration
+                        amount: totalPayable,
+                        billing_cycle: currentBillingDuration,
+                        anchor_mode: activeRenewalMode,
+                        renewal_date: renewalDate,
+                        new_end_date: newEndDate,
+                        cycles_count: maxCycles,
+                        cycles_charged: cyclesCharged,
+                        discount_amount: discount,
+                        notes: notes
                     });
                 }
             };
