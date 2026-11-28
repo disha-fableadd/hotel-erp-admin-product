@@ -56,6 +56,7 @@ class AppViewData
             'show' => false,
             'is_expired' => false,
             'plan_name' => tenant('plan_name') ?? 'Standard Plan',
+            'billing_anchor_day' => tenant('billing_anchor_day') ?? null,
             'end_date' => tenant('expiry_date') ?? null,
             'days_left' => null,
             'days_left_text' => null,

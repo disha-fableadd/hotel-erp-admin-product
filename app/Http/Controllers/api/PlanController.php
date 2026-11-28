@@ -85,6 +85,11 @@ class PlanController extends Controller
                     $table->unsignedBigInteger('sub_branch_id')->nullable()->after('is_active');
                 });
             }
+            if (!Schema::hasColumn('plans', 'billing_anchor_day')) {
+                Schema::table('plans', function (Blueprint $table) {
+                    $table->unsignedTinyInteger('billing_anchor_day')->nullable()->after('duration');
+                });
+            }
             DB::statement("ALTER TABLE `plans` MODIFY COLUMN `duration` VARCHAR(255) NULL");
         } catch (\Throwable $e) {
             // Ignore if already modified
@@ -153,7 +158,13 @@ class PlanController extends Controller
             return response()->json(['status' => false, 'error' => 'Plan not found'], 404);
         }
 
-        return response()->json(['status' => true, 'plan' => $plan], 200);
+        $schedule = app(\App\Services\BillingAnchorService::class)->calculateRenewalSchedule($plan);
+
+        return response()->json([
+            'status' => true,
+            'plan' => $plan,
+            'renewal_schedule' => $schedule,
+        ], 200);
     }
 
     /* ==========================================================
@@ -181,6 +192,7 @@ class PlanController extends Controller
             'features'         => 'nullable|string',
             'sub_branch_id'    => 'nullable|integer',
             'renewal_price'    => 'nullable|numeric|min:0',
+            'billing_anchor_day' => 'nullable|integer|min:1|max:31',
         ];
 
         $validator = Validator::make($request->all(), $rules, [], [
@@ -245,6 +257,7 @@ class PlanController extends Controller
                 'total_amount'     => $totalVal,
                 'total_price'      => $totalVal,
                 'duration'         => $duration,
+                'billing_anchor_day' => $validated['billing_anchor_day'] ?? (int) Carbon::parse($validated['start_date'])->day,
                 'start_date'       => $validated['start_date'],
                 'end_date'         => $validated['end_date'],
                 'subtitle'         => $validated['subtitle']      ?? null,
@@ -295,6 +308,7 @@ class PlanController extends Controller
             'features'         => 'nullable|string',
             'sub_branch_id'    => 'nullable|integer',
             'renewal_price'    => 'nullable|numeric|min:0',
+            'billing_anchor_day' => 'nullable|integer|min:1|max:31',
         ];
 
         $validator = Validator::make($request->all(), $rules, [], [
@@ -361,6 +375,7 @@ class PlanController extends Controller
                 'total_amount'     => $totalVal,
                 'total_price'      => $totalVal,
                 'duration'         => $duration,
+                'billing_anchor_day' => $validated['billing_anchor_day'] ?? (int) Carbon::parse($validated['start_date'])->day,
                 'start_date'       => $validated['start_date'],
                 'end_date'         => $validated['end_date'],
                 'subtitle'         => $validated['subtitle']      ?? null,

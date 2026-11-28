@@ -79,22 +79,25 @@
             $planDaysRemaining = $now->diffInDays($endDate, false); 
             $isFutureOrToday = $endDate->greaterThanOrEqualTo($now);
         }
-        $renewalPrice = $plan->renewal_price ?? ($plan->total_amount ?? $plan->price ?? 0);
         $currentCycle = strtolower(trim((string)($plan->duration ?? 'year')));
-        
-        // Exact rule:
-        // If plan is active (end_date >= today): renew from existing expiry date
-        // If plan is expired (end_date < today): renew from today
-        $renewalStartDateCarbon = ($plan->end_date && $isFutureOrToday)
-            ? \Carbon\Carbon::parse($plan->end_date)
-            : \Carbon\Carbon::today();
 
-        $renewalEndDateCarbon = (str_contains($currentCycle, 'month'))
-            ? $renewalStartDateCarbon->copy()->addMonth()
-            : $renewalStartDateCarbon->copy()->addYear();
+        $anchorService = app(\App\Services\BillingAnchorService::class);
+        $sched = isset($renewalSchedule) && is_array($renewalSchedule)
+            ? $renewalSchedule
+            : $anchorService->calculateRenewalSchedule($plan);
 
-        $extendedRenewalStartDate = $renewalStartDateCarbon->format('d-m-Y');
-        $extendedRenewalDate = $renewalEndDateCarbon->format('d-m-Y');
+        $anchorDay = $sched['billing_anchor_day'] ?? ($plan->billing_anchor_day ?? 1);
+        $totalCycles = $sched['total_cycles'] ?? 1;
+        $overdueCycles = $sched['overdue_cycles'] ?? 0;
+        $unitRenewalPrice = $sched['unit_renewal_price'] ?? ($plan->renewal_price ?? ($plan->total_amount ?? $plan->price ?? 0));
+        $totalRenewalPayable = $sched['expected_base_amount'] ?? ($unitRenewalPrice * $totalCycles);
+
+        $extendedRenewalStartDate = ($plan->end_date && $isFutureOrToday)
+            ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y')
+            : \Carbon\Carbon::today()->format('d-m-Y');
+        $extendedRenewalDate = !empty($sched['suggested_end_date'])
+            ? \Carbon\Carbon::parse($sched['suggested_end_date'])->format('d-m-Y')
+            : ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->addMonth()->format('d-m-Y') : \Carbon\Carbon::today()->addMonth()->format('d-m-Y'));
     @endphp
 
     <div class="card mb-4 border-0" style="background: linear-gradient(to right, #24355c, #d27936); color: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
@@ -117,6 +120,7 @@
                 <div class="d-flex gap-4 flex-wrap" style="font-size: 13px; font-weight: 500;">
                     <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: {{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</div>
                     <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: {{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</div>
+                    <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: {{ $anchorDay }}th of month</div>
                     @if($plan->user_limit)
                     <div><i class="fas fa-users" style="color: #ffd166;"></i> User Limit: {{ $plan->user_limit }}</div>
                     @endif
@@ -193,16 +197,26 @@
                     <div class="bg-light rounded p-3 mb-3 border">
                         <div class="d-flex justify-content-between mb-2">
                             <span class="text-muted">Billing Cycle:</span>
-                            <span class="fw-semibold text-capitalize">{{ $plan->duration ?? '1 Year' }}</span>
+                            <span class="fw-semibold text-capitalize">{{ $plan->duration ?? '1 Month' }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted">Billing Anchor Day:</span>
+                            <span class="fw-semibold text-dark"><i class="fas fa-anchor text-primary me-1"></i> {{ $anchorDay }}th of every month</span>
                         </div>
                         <div class="d-flex justify-content-between mb-2">
                             <span class="text-muted">Current Expiry:</span>
                             <span class="fw-semibold">{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</span>
                         </div>
-                        <div class="d-flex justify-content-between mb-2">
-                            <span class="text-muted">Renewal Start Date:</span>
-                            <span class="fw-semibold text-dark">{{ $extendedRenewalStartDate }}</span>
+                        @if($overdueCycles > 0)
+                        <div class="d-flex justify-content-between mb-2 text-danger">
+                            <span class="fw-semibold"><i class="fas fa-history me-1"></i> Overdue Catch-up:</span>
+                            <span class="badge bg-danger text-white px-2 py-1 fw-bold">{{ $overdueCycles }} overdue + 1 active = {{ $totalCycles }} cycles</span>
                         </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted">Unit Renewal Price:</span>
+                            <span class="fw-semibold text-dark">₹{{ number_format($unitRenewalPrice, 2) }} / cycle</span>
+                        </div>
+                        @endif
                         <div class="d-flex justify-content-between mb-2">
                             <span class="text-muted">Extended Expiry Date:</span>
                             <span class="fw-bold text-success">{{ $extendedRenewalDate }}</span>
@@ -210,7 +224,7 @@
                         <hr class="my-2">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-bold" style="font-size: 16px;">Renewal Payable:</span>
-                            <span class="fw-bold text-primary" style="font-size: 20px; color: #d27936 !important;">₹{{ number_format($renewalPrice, 2) }}</span>
+                            <span class="fw-bold text-primary" style="font-size: 20px; color: #d27936 !important;">₹{{ number_format($totalRenewalPayable, 2) }}</span>
                         </div>
                     </div>
 
@@ -223,7 +237,7 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn text-white fw-bold px-4" id="btnConfirmRenewal" style="background-color: #24355c;" onclick="processRenewalPayment()">
                         <span class="spinner-border spinner-border-sm me-1 d-none" id="renewalSpinner"></span>
-                        <i class="fas fa-lock me-1"></i> Pay ₹{{ number_format($renewalPrice, 2) }} & Renew
+                        <i class="fas fa-lock me-1"></i> Pay ₹{{ number_format($totalRenewalPayable, 2) }} & Renew
                     </button>
                 </div>
             </div>
@@ -482,7 +496,8 @@
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script>
     const currentPlanId = {{ $plan->id ?? 'null' }};
-    const currentRenewalPrice = {{ (float) $renewalPrice }};
+    const currentRenewalPrice = {{ (float) $totalRenewalPayable }};
+    const currentRenewalCycles = {{ (int) $totalCycles }};
     const currentBillingDuration = '{{ $plan->duration ?? "year" }}';
 
     // Helper for SweetAlert
@@ -520,6 +535,7 @@
             body: JSON.stringify({
                 amount: currentRenewalPrice,
                 payment_type: 'renewal',
+                cycles_count: currentRenewalCycles,
                 description: 'Plan Renewal: {{ addslashes($plan->name ?? "Subscription") }}'
             })
         })

@@ -28,6 +28,7 @@ class Plan extends Model
         'total_amount',
         'total_price',
         'renewal_price',
+        'billing_anchor_day',
     ];
 
     protected $casts = [
@@ -37,6 +38,7 @@ class Plan extends Model
         'total_amount' => 'decimal:2',
         'total_price' => 'decimal:2',
         'renewal_price' => 'decimal:2',
+        'billing_anchor_day' => 'integer',
         'user_limit' => 'integer',
         'branch_limit' => 'integer',
         'storage_limit' => 'integer',
@@ -46,6 +48,23 @@ class Plan extends Model
         'features' => 'array',
         'sub_modules' => 'array',
     ];
+
+    /**
+     * Get the resolved billing anchor day (1-31).
+     */
+    public function getBillingAnchorDayAttribute($value): int
+    {
+        if (!empty($value) && (int)$value >= 1 && (int)$value <= 31) {
+            return (int) $value;
+        }
+        if (!empty($this->start_date)) {
+            return (int) \Carbon\Carbon::parse($this->start_date)->day;
+        }
+        if (!empty($this->end_date)) {
+            return (int) \Carbon\Carbon::parse($this->end_date)->day;
+        }
+        return 1;
+    }
 
     /**
      * Determine whether the plan is a 1-month (monthly) plan.
