@@ -114,27 +114,29 @@ if (! function_exists('tenant_has_module')) {
             return true;
         }
 
-        $assigned = (array) tenant('modules', []);
+        $tenantModules = (array) tenant('modules', []);
+        $planFeatures = [];
 
-        if (empty($assigned)) {
-            try {
-                $dbPlanFeatures = null;
-                if (auth()->check() && auth()->user()->plan && !empty(auth()->user()->plan->features)) {
-                    $dbPlanFeatures = auth()->user()->plan->features;
-                } else {
-                    $activePlan = \Illuminate\Support\Facades\DB::table('plans')->where('is_active', 1)->latest('id')->first();
-                    if ($activePlan && !empty($activePlan->features)) {
-                        $dbPlanFeatures = $activePlan->features;
-                    }
+        try {
+            $dbPlanFeatures = null;
+            if (auth()->check() && auth()->user()->plan && !empty(auth()->user()->plan->features)) {
+                $dbPlanFeatures = auth()->user()->plan->features;
+            } else {
+                $activePlan = \Illuminate\Support\Facades\DB::table('plans')->where('is_active', 1)->latest('id')->first();
+                if ($activePlan && !empty($activePlan->features)) {
+                    $dbPlanFeatures = $activePlan->features;
                 }
-                if (!empty($dbPlanFeatures)) {
-                    $assigned = is_array($dbPlanFeatures) ? $dbPlanFeatures : (json_decode($dbPlanFeatures, true) ?: []);
-                }
-                if (empty($assigned) && \Illuminate\Support\Facades\Schema::hasTable('modules')) {
-                    $assigned = \Illuminate\Support\Facades\DB::table('modules')->pluck('module')->all();
-                }
-            } catch (\Throwable $e) {}
-        }
+            }
+            if (!empty($dbPlanFeatures)) {
+                $planFeatures = is_array($dbPlanFeatures) ? $dbPlanFeatures : (json_decode($dbPlanFeatures, true) ?: []);
+            }
+            if (empty($tenantModules) && empty($planFeatures) && \Illuminate\Support\Facades\Schema::hasTable('modules')) {
+                $planFeatures = \Illuminate\Support\Facades\DB::table('modules')->pluck('module')->all();
+            }
+        } catch (\Throwable $e) {}
+
+        // Merge tenant session/lookup modules with local plan database features (so updates from admin_erp reflect immediately)
+        $assigned = array_values(array_unique(array_merge($tenantModules, $planFeatures)));
 
         if (empty($assigned)) {
             return false;
@@ -169,6 +171,7 @@ if (! function_exists('tenant_has_module')) {
             ['leaves', 'leave', 'all leaves', 'leave request', 'add leave', 'manage leaves'],
             ['payroll', 'salary', 'manage payroll', 'add payroll', 'group salary', 'salary details'],
             ['credit/debit notes', 'credit and debit notes', 'credit notes', 'debit notes', 'credit debit notes'],
+            ['gst reports', 'gst report', 'gstr-1', 'gstr1'],
         ];
 
         $checkList = is_array($moduleNames) ? $moduleNames : [$moduleNames];
