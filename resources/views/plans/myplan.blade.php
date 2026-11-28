@@ -103,55 +103,80 @@
         $extendedRenewalDate = !empty($sched['suggested_end_date'])
             ? \Carbon\Carbon::parse($sched['suggested_end_date'])->format('d-m-Y')
             : ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->addMonth()->format('d-m-Y') : \Carbon\Carbon::today()->addMonth()->format('d-m-Y'));
+
+        $latestPayment = !empty($paymentHistory) && is_array($paymentHistory) ? ($paymentHistory[0] ?? null) : null;
+        $latestTxnAmount = $latestPayment ? (float)($latestPayment['total_amount'] ?? $latestPayment['amount'] ?? 0) : 0;
+        $displayRenewalMode = (!empty($latestPayment['anchor_mode']) && $latestPayment['anchor_mode'] === 'reset_anchor')
+            ? 'Reset Anchor'
+            : 'Keep Anchor';
+
+        $displayRenewalAmount = ($latestTxnAmount > 0)
+            ? $latestTxnAmount
+            : (($totalRenewalPayable > 0)
+                ? (float)$totalRenewalPayable
+                : (($plan->renewal_price && (float)$plan->renewal_price > 0)
+                    ? (float)$plan->renewal_price
+                    : (float)($plan->total_amount ?? $plan->price ?? 0)));
+
+        $effectiveBaseAmount = ($displayRenewalAmount > 0) ? $displayRenewalAmount : $totalRenewalPayable;
+        $effectiveUnitPrice = ($unitRenewalPrice > 0) ? $unitRenewalPrice : ($effectiveBaseAmount / max(1, $totalCycles));
     @endphp
 
     <div class="card mb-4 border-0" style="background: linear-gradient(to right, #24355c, #d27936); color: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
-        <div class="card-body p-4 d-flex justify-content-between align-items-center flex-wrap">
-            <div class="mb-3 mb-md-0">
-                <div class="d-flex align-items-center mb-3">
-                    <h2 class="mb-0 text-white me-3 text-capitalize" style="font-weight: 700;">{{ $plan->name }}</h2>
-                    @if($planDaysRemaining <= 30)
-                    <span class="badge rounded-pill me-3" style="background-color: rgba(243, 156, 18, 0.2); color: #ffd166; border: 1px solid #ffd166; padding: 6px 12px; font-weight: 600;">
-                        <i class="fas fa-exclamation-triangle me-1"></i> Expiring Soon ({{ $planDaysRemaining > 0 ? $planDaysRemaining . ' days left' : 'Expired' }})
-                    </span>
-                    @endif
-                    @if(isset($plan->renewal_price))
-                    <span class="badge rounded-pill" style="background-color: rgba(255, 255, 255, 0.15); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; font-weight: 600; font-size: 12px;">
-                        Renewal Price: ₹{{ number_format($plan->renewal_price, 2) }}
-                    </span>
-                    @endif
-                </div>
-                <p class="mb-4 text-capitalize" style="opacity: 0.8; font-size: 14px;">{{ $plan->subtitle ?? '' }}</p>
-                <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center" style="font-size: 13px; font-weight: 500;">
-                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: <strong>{{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</strong></div>
-                    <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: <strong>{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</strong></div>
-                    <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: <strong>{{ $anchorDay }}th of month</strong></div>
-                    <div><i class="fas fa-calendar-check" style="color: #ffd166;"></i> New Renewal Date: <strong class="text-white">{{ $extendedRenewalDate }}</strong></div>
-                    <div>
-                        <span class="badge rounded-pill" style="background: rgba(255, 209, 102, 0.25); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.4); padding: 5px 11px; font-size: 12px; font-weight: 600;">
-                            <i class="fas fa-anchor me-1"></i> Renewal Mode: Keep Anchor
+        <div class="card-body p-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap flex-md-nowrap gap-3">
+                <div class="flex-grow-1" style="min-width: 0;">
+                    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                        <h2 class="mb-0 text-white me-2 text-capitalize" style="font-weight: 700;">{{ $plan->name }}</h2>
+                        @if($planDaysRemaining <= 30)
+                        <span class="badge rounded-pill" style="background-color: rgba(243, 156, 18, 0.2); color: #ffd166; border: 1px solid #ffd166; padding: 6px 12px; font-weight: 600;">
+                            <i class="fas fa-exclamation-triangle me-1"></i> Expiring Soon ({{ $planDaysRemaining > 0 ? $planDaysRemaining . ' days left' : 'Expired' }})
+                        </span>
+                        @endif
+                        <span class="badge rounded-pill" style="background-color: rgba(255, 255, 255, 0.15); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; font-weight: 600; font-size: 12px;">
+                            Renewal Price: ₹{{ number_format($displayRenewalAmount, 2) }}
                         </span>
                     </div>
-                    @if($plan->user_limit)
-                    <div><i class="fas fa-users" style="color: #ffd166;"></i> User Limit: {{ $plan->user_limit }}</div>
-                    @endif
-                    @if($plan->branch_limit)
-                    <div><i class="fas fa-building" style="color: #ffd166;"></i> Branch Limit: {{ $plan->branch_limit }}</div>
-                    @endif
+
+                    <p class="mb-3 text-capitalize" style="opacity: 0.85; font-size: 14px;">{{ $plan->subtitle ?? ('Purchased By ' . (auth()->user()->name ?? 'Radhi Lakhani')) }}</p>
+
+                    <!-- Row 1: Dates & Anchor -->
+                    <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center mb-2" style="font-size: 13px; font-weight: 500;">
+                        <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: <strong>{{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</strong></div>
+                        <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: <strong>{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</strong></div>
+                        <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: <strong>{{ $anchorDay }}th of month</strong></div>
+                        <div><i class="fas fa-calendar-check" style="color: #ffd166;"></i> New Renewal Date: <strong class="text-white">{{ $extendedRenewalDate }}</strong></div>
+                    </div>
+
+                    <!-- Row 2: Renewal Mode with Amount & Limits -->
+                    <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center" style="font-size: 13px; font-weight: 500;">
+                        <div>
+                            <span class="badge rounded-pill" style="background: rgba(255, 209, 102, 0.25); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.45); padding: 5px 12px; font-size: 12px; font-weight: 600;">
+                                <i class="fas fa-anchor me-1"></i> Renewal Mode: {{ $displayRenewalMode }} (₹{{ number_format($displayRenewalAmount, 2) }})
+                            </span>
+                        </div>
+                        @if($plan->user_limit)
+                        <div><i class="fas fa-users" style="color: #ffd166;"></i> User Limit: <strong>{{ $plan->user_limit }}</strong></div>
+                        @endif
+                        @if($plan->branch_limit)
+                        <div><i class="fas fa-building" style="color: #ffd166;"></i> Branch Limit: <strong>{{ $plan->branch_limit }}</strong></div>
+                        @endif
+                    </div>
                 </div>
-            </div>
-            
-            <div style="background-color: rgba(255,255,255,0.15); padding: 15px 30px; border-radius: 8px; text-align: center; border: 1px solid rgba(255,255,255,0.1);">
-                <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.8; margin-bottom: 5px; font-weight: 600;">Total Amount</div>
-                <h2 class="mb-1 text-white" style="font-weight: 700;">₹{{ number_format($plan->total_amount ?? ($plan->price ?? 0), 2) }}</h2>
-                <div style="font-size: 13px; color: #ffd166; font-weight: 500; margin-bottom: 5px;">
-                    @if($plan->duration == 'month')
-                        1 Month
-                    @elseif($plan->duration == 'year')
-                        1 Year
-                    @else
-                        {{ $plan->duration }}
-                    @endif
+
+                <!-- Right Total Amount Column (Locked to right side, never wraps) -->
+                <div class="flex-shrink-0 text-center ms-md-3" style="background-color: rgba(255,255,255,0.15); padding: 18px 28px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); min-width: 170px;">
+                    <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; margin-bottom: 5px; font-weight: 600;">Total Amount</div>
+                    <h2 class="mb-1 text-white" style="font-weight: 700; font-size: 28px;">₹{{ number_format($plan->total_amount ?? ($plan->price ?? 0), 2) }}</h2>
+                    <div style="font-size: 13px; color: #ffd166; font-weight: 500;">
+                        @if($plan->duration == 'month')
+                            1 Month
+                        @elseif($plan->duration == 'year')
+                            1 Year
+                        @else
+                            {{ $plan->duration }}
+                        @endif
+                    </div>
                 </div>
             </div>
         </div>
@@ -261,7 +286,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-muted small fw-semibold mb-1">Final Base (₹)</label>
-                            <input type="number" step="any" min="0" class="form-control" id="finalBaseInput" value="{{ $totalRenewalPayable }}" disabled oninput="onFinalBaseInputChanged()">
+                            <input type="number" step="any" min="0" class="form-control" id="finalBaseInput" value="{{ $effectiveBaseAmount }}" disabled oninput="onFinalBaseInputChanged()">
                         </div>
                     </div>
 
@@ -269,7 +294,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">Unit Cycle Price</label>
-                            <input type="text" class="form-control bg-light" readonly value="₹{{ number_format($unitRenewalPrice, 2) }} / {{ ucfirst($plan->duration ?? 'Monthly') }}">
+                            <input type="text" class="form-control bg-light" readonly value="₹{{ number_format($effectiveUnitPrice, 2) }} / {{ ucfirst($plan->duration ?? 'Monthly') }}">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">Payment Method</label>
@@ -290,7 +315,7 @@
                     <div class="bg-light rounded p-3 mb-3 border">
                         <div class="d-flex justify-content-between mb-1" style="font-size: 13.5px;">
                             <span class="text-muted">Calculated Base Amount:</span>
-                            <span class="fw-semibold text-dark" id="displayBaseAmount">₹{{ number_format($totalRenewalPayable, 2) }}</span>
+                            <span class="fw-semibold text-dark" id="displayBaseAmount">₹{{ number_format($effectiveBaseAmount, 2) }}</span>
                         </div>
                         <div class="d-flex justify-content-between mb-1 {{ $isTenantGst ? '' : 'd-none' }}" id="taxRow" style="font-size: 13.5px;">
                             <span class="text-muted">GST ({{ $tenantGstRate }}%):</span>
@@ -303,7 +328,7 @@
                         <hr class="my-2">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-bold" style="font-size: 15px;">Total Payable:</span>
-                            <span class="fw-bold fs-4" style="color: #ea580c;" id="displayTotalPayable">₹{{ number_format($totalRenewalPayable, 2) }}</span>
+                            <span class="fw-bold fs-4" style="color: #ea580c;" id="displayTotalPayable">₹{{ number_format($effectiveBaseAmount, 2) }}</span>
                         </div>
                     </div>
 
@@ -316,7 +341,7 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn text-white fw-bold px-4" id="btnConfirmRenewal" style="background-color: #24355c;" onclick="processRenewalPayment()">
                         <span class="spinner-border spinner-border-sm me-1 d-none" id="renewalSpinner"></span>
-                        <i class="fas fa-lock me-1"></i> <span id="btnPayText">Pay ₹{{ number_format($totalRenewalPayable, 2) }} & Renew</span>
+                        <i class="fas fa-lock me-1"></i> <span id="btnPayText">Pay ₹{{ number_format($effectiveBaseAmount, 2) }} & Renew</span>
                     </button>
                 </div>
             </div>
