@@ -508,12 +508,15 @@
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
                 <div class="modal-header border-bottom-0 pt-4 pb-2 px-4 d-flex justify-content-between align-items-center">
-                    <div class="d-flex align-items-center">
-                        <span class="rounded-circle p-2 me-2 d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #ffedd5; color: #ea580c;">
-                            <i class="fas fa-history fs-6"></i>
-                        </span>
-                        <h5 class="modal-title fw-bold text-dark mb-0" id="planHistoryModalLabel">Transaction History</h5>
-                        <span class="badge ms-2" style="background-color: #ffedd5; color: #ea580c; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 4px;">ERP</span>
+                    <div>
+                        <div class="d-flex align-items-center">
+                            <span class="rounded-circle p-2 me-2 d-flex align-items-center justify-content-center" style="width: 34px; height: 34px; background-color: #ffedd5; color: #ea580c;">
+                                <i class="fas fa-history" style="font-size: 14px;"></i>
+                            </span>
+                            <h5 class="modal-title fw-bold text-dark mb-0" id="planHistoryModalLabel">Transaction History</h5>
+                            <span class="badge ms-2" style="background-color: #ffedd5; color: #ea580c; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 4px;">ERP</span>
+                        </div>
+                        <div class="text-muted ms-1 mt-1" style="font-size: 12px;">{{ auth()->user()->name ?? 'disha' }} ({{ auth()->user()->email ?? 'client' }})</div>
                     </div>
                     <button type="button" class="btn-close-custom btn-close-dark-style" data-bs-dismiss="modal" aria-label="Close">
                         <i class="fas fa-times"></i>
@@ -565,8 +568,8 @@
                                     $rawStart = !empty($tx['period_start']) ? $tx['period_start'] : (!empty($tx['start_date']) ? $tx['start_date'] : ($tx['created_at'] ?? null));
                                     $rawEnd = !empty($tx['period_end']) ? $tx['period_end'] : (!empty($tx['end_date']) ? $tx['end_date'] : null);
 
-                                    $pStartFormatted = $rawStart ? \Carbon\Carbon::parse($rawStart)->format('d M Y') : 'N/A';
-                                    $pEndFormatted = $rawEnd ? \Carbon\Carbon::parse($rawEnd)->format('d M Y') : 'N/A';
+                                    $pStartFormatted = $rawStart ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawStart)->format('d M Y')) : 'N/A';
+                                    $pEndFormatted = $rawEnd ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawEnd)->format('d M Y')) : 'N/A';
 
                                     // Calculate months / duration for easy understanding
                                     $monthsCount = 1;
@@ -595,7 +598,7 @@
                                         <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
                                     </div>
 
-                                    <!-- Transaction Card (Exact Image 5 Styling with Clear Month Multiplication) -->
+                                    <!-- Transaction Card (Exact Super Admin Design) -->
                                     <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
                                         <!-- Top Header: Transaction Completed & Amount/Method -->
                                         <div class="d-flex justify-content-between align-items-start mb-2">
@@ -612,18 +615,18 @@
                                             </div>
                                         </div>
 
-                                        <!-- Coverage Period Bar -->
-                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
+                                        <!-- Coverage Period Bar (Exact Image 2 & 3: Clean row with dash separator & pill badge) -->
+                                        <div class="d-flex justify-content-between align-items-center py-2" style="font-size: 13px; border-top: 1px solid #f1f5f9;">
                                             <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
-                                            <strong class="text-dark">
-                                                {{ $pStartFormatted }} &rarr; {{ $pEndFormatted }} 
-                                                <span class="badge bg-secondary-subtle text-dark border ms-1 fw-bold" style="font-size: 11px;">{{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }}</span>
-                                            </strong>
+                                            <span class="text-dark fw-semibold">
+                                                {{ $pStartFormatted }} - {{ $pEndFormatted }} 
+                                                <span class="badge border bg-white text-dark ms-2 fw-semibold px-2 py-1" style="border-radius: 6px; font-size: 11px; border-color: #cbd5e1 !important; color: #334155 !important;">{{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }}</span>
+                                            </span>
                                         </div>
 
-                                        <!-- Clear Multiplication Formula (Easy for client to understand) -->
+                                        <!-- Duration & Math (Exact Image 2 & 3: Highlighted orange box with calculator icon & exact formula) -->
                                         <div class="rounded-2 p-2 px-3 mb-2 d-flex justify-content-between align-items-center" style="background-color: #fff7ed; border: 1px solid #fed7aa; font-size: 13px;">
-                                            <span style="color: #9a3412;"><i class="fas fa-calculator me-1"></i> <strong>Duration & Math:</strong></span>
+                                            <span style="color: #ea580c; font-weight: 600;"><i class="fas fa-calculator me-2"></i> Duration & Math:</span>
                                             <span class="fw-bold font-monospace" style="color: #ea580c; font-size: 13.5px;">
                                                 ₹{{ number_format($unitRate, 0) }} &times; {{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }} = ₹{{ number_format($txBase, 0) }}
                                             </span>
@@ -656,13 +659,13 @@
                                                         With GST ({{ (float)($tx['gst_rate'] ?? 18) }}%): ₹{{ number_format($txTax, 2) }}
                                                     </span>
                                                 @else
-                                                    <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
+                                                    <span class="badge bg-light text-muted border px-2 py-1" style="font-size: 11px; font-weight: 500; border-radius: 4px;">Without GST</span>
                                                 @endif
                                             </div>
-                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
+                                            <div class="my-2" style="border-top: 1px dashed #cbd5e1;"></div>
                                             <div class="d-flex justify-content-between py-1 align-items-center">
                                                 <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount:</span>
-                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($txTotal, 0) }}</strong>
+                                                <span class="fw-bold text-dark" style="font-size: 16px;">₹{{ number_format($txTotal, 0) }}</span>
                                             </div>
                                         </div>
 
@@ -690,8 +693,8 @@
                                 @php
                                     $isFirst = ($index === 0);
                                     $itemTotal = (float)($historyItem->total_amount ?? $historyItem->price ?? 0);
-                                    $pStart = $historyItem->start_date ? \Carbon\Carbon::parse($historyItem->start_date)->format('d M Y') : 'N/A';
-                                    $pEnd = $historyItem->end_date ? \Carbon\Carbon::parse($historyItem->end_date)->format('d M Y') : 'N/A';
+                                    $pStart = $historyItem->start_date ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($historyItem->start_date)->format('d M Y')) : 'N/A';
+                                    $pEnd = $historyItem->end_date ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($historyItem->end_date)->format('d M Y')) : 'N/A';
                                     
                                     $histMonths = 1;
                                     if ($historyItem->start_date && $historyItem->end_date) {
@@ -720,12 +723,15 @@
                                                 <div class="text-muted" style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">VIA CASH</div>
                                             </div>
                                         </div>
-                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
+                                        <div class="d-flex justify-content-between align-items-center py-2" style="font-size: 13px; border-top: 1px solid #f1f5f9;">
                                             <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
-                                            <strong class="text-dark">{{ $pStart }} &rarr; {{ $pEnd }} <span class="badge bg-secondary-subtle text-dark border ms-1 fw-bold">({{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }})</span></strong>
+                                            <span class="text-dark fw-semibold">
+                                                {{ $pStart }} - {{ $pEnd }} 
+                                                <span class="badge border bg-white text-dark ms-2 fw-semibold px-2 py-1" style="border-radius: 6px; font-size: 11px; border-color: #cbd5e1 !important; color: #334155 !important;">{{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }}</span>
+                                            </span>
                                         </div>
                                         <div class="rounded-2 p-2 px-3 mb-2 d-flex justify-content-between align-items-center" style="background-color: #fff7ed; border: 1px solid #fed7aa; font-size: 13px;">
-                                            <span style="color: #9a3412;"><i class="fas fa-calculator me-1"></i> <strong>Duration & Math:</strong></span>
+                                            <span style="color: #ea580c; font-weight: 600;"><i class="fas fa-calculator me-2"></i> Duration & Math:</span>
                                             <span class="fw-bold font-monospace" style="color: #ea580c; font-size: 13.5px;">
                                                 ₹{{ number_format($histRate, 0) }} &times; {{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }} = ₹{{ number_format($itemTotal, 0) }}
                                             </span>
@@ -736,17 +742,21 @@
                                                 <span class="fw-semibold text-dark">₹{{ number_format($histRate, 0) }} / Month</span>
                                             </div>
                                             <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Total Cycles Billed:</span>
+                                                <span class="fw-semibold text-dark">{{ $histMonths }} {{ $histMonths > 1 ? 'Months (' . $histMonths . ' Cycles)' : 'Month (1 Cycle)' }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
                                                 <span class="text-muted">Plan Base Amount:</span>
                                                 <span class="fw-semibold text-dark">₹{{ number_format($itemTotal, 0) }}</span>
                                             </div>
                                             <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13px;">
                                                 <span class="text-muted">GST Status:</span>
-                                                <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
+                                                <span class="badge bg-light text-muted border px-2 py-1" style="font-size: 11px; font-weight: 500; border-radius: 4px;">Without GST</span>
                                             </div>
-                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
+                                            <div class="my-2" style="border-top: 1px dashed #cbd5e1;"></div>
                                             <div class="d-flex justify-content-between py-1 align-items-center">
                                                 <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount:</span>
-                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($itemTotal, 0) }}</strong>
+                                                <span class="fw-bold text-dark" style="font-size: 16px;">₹{{ number_format($itemTotal, 0) }}</span>
                                             </div>
                                         </div>
                                         <div class="d-flex justify-content-between align-items-center pt-2 mt-2" style="border-top: 1px solid #f1f5f9; font-size: 12px;">
