@@ -766,62 +766,6 @@
                                 </div>
                             @endforeach
                         </div>
-                                @endphp
-                                <div class="position-relative mb-4">
-                                    <div class="position-absolute d-flex align-items-center justify-content-center text-white" 
-                                         style="left: -35px; top: 18px; width: 22px; height: 22px; border-radius: 50%; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; box-shadow: 0 0 0 4px {{ $isFirst ? '#d1fae5' : '#dbeafe' }}; font-size: 10px;">
-                                        <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
-                                    </div>
-                                    <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
-                                        <div class="d-flex justify-content-between align-items-start mb-2">
-                                            <div class="d-flex align-items-center">
-                                                <span class="rounded-circle d-flex align-items-center justify-content-center text-white me-2" 
-                                                      style="width: 24px; height: 24px; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; font-size: 11px;">
-                                                    <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
-                                                </span>
-                                                <h6 class="fw-bold mb-0 text-dark" style="font-size: 15px;">Transaction Completed</h6>
-                                            </div>
-                                            <div class="text-end">
-                                                <div class="fw-bold text-dark" style="font-size: 18px; line-height: 1.2;">₹{{ number_format($itemTotal, 0) }}</div>
-                                                <div class="text-muted" style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">VIA CASH</div>
-                                            </div>
-                                        </div>
-                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
-                                            <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
-                                            <strong class="text-dark">{{ $pStart }} &rarr; {{ $pEnd }}</strong>
-                                        </div>
-                                        <div class="pt-1">
-                                            <div class="d-flex justify-content-between py-1" style="font-size: 13.5px;">
-                                                <span class="text-muted">Plan Amount</span>
-                                                <span class="fw-semibold text-dark">₹{{ number_format($itemTotal, 0) }}</span>
-                                            </div>
-                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13.5px;">
-                                                <span class="text-muted">GST Status</span>
-                                                <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
-                                            </div>
-                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
-                                            <div class="d-flex justify-content-between py-1 align-items-center">
-                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount</span>
-                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($itemTotal, 0) }}</strong>
-                                            </div>
-                                        </div>
-                                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2" style="border-top: 1px solid #f1f5f9; font-size: 12px;">
-                                            <div class="text-muted d-flex align-items-center">
-                                                <i class="fas fa-tag text-danger me-2"></i>
-                                                <span class="fw-semibold text-dark me-1">Note:</span>
-                                                <span class="text-muted">Subscription Plan: {{ $historyItem->name }}</span>
-                                            </div>
-                                            <div class="d-flex align-items-center gap-2">
-                                                <span class="text-muted font-monospace">Txn Ref: {{ $historyItem->id }}</span>
-                                                <a href="{{ route('plans.invoice.pdf', $historyItem->id) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px; border-radius: 4px;">
-                                                    <i class="fas fa-file-pdf text-danger me-1"></i> Invoice
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            @endforeach
-                        </div>
                     @else
                         <div class="text-center py-5 text-muted">
                             <i class="fas fa-receipt fa-3x mb-3 text-secondary opacity-50"></i>
