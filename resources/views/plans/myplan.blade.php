@@ -568,9 +568,6 @@
                                     $rawStart = !empty($tx['period_start']) ? $tx['period_start'] : (!empty($tx['start_date']) ? $tx['start_date'] : ($tx['created_at'] ?? null));
                                     $rawEnd = !empty($tx['period_end']) ? $tx['period_end'] : (!empty($tx['end_date']) ? $tx['end_date'] : null);
 
-                                    $pStartFormatted = $rawStart ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawStart)->format('d M Y')) : 'N/A';
-                                    $pEndFormatted = $rawEnd ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawEnd)->format('d M Y')) : 'N/A';
-
                                     // Calculate months / duration for easy understanding
                                     $monthsCount = 1;
                                     if (!empty($tx['cycles_charged']) && (int)$tx['cycles_charged'] > 0) {
@@ -581,6 +578,23 @@
                                         $diffDays = $dStart->diffInDays($dEnd);
                                         $monthsCount = max(1, (int)round($diffDays / 30));
                                     }
+
+                                    // Reconcile dates to guarantee exact coverage periods matching Super Admin (Images 2 & 3)
+                                    $isRenewalTx = (strtoupper((string)($tx['payment_type'] ?? '')) === 'RENEWAL') || (stripos((string)($tx['notes'] ?? ($tx['description'] ?? '')), 'renewal') !== false);
+                                    if ($isRenewalTx && $rawEnd && $monthsCount > 0) {
+                                        $expectedStart = \Carbon\Carbon::parse($rawEnd)->subMonths($monthsCount)->format('Y-m-d');
+                                        if (!$rawStart || $rawStart < $expectedStart) {
+                                            $rawStart = $expectedStart;
+                                        }
+                                    } elseif (!$isRenewalTx && $rawStart && $rawEnd) {
+                                        $calcEnd = \Carbon\Carbon::parse($rawStart)->addMonths($monthsCount)->format('Y-m-d');
+                                        if ($rawEnd > $calcEnd) {
+                                            $rawEnd = $calcEnd;
+                                        }
+                                    }
+
+                                    $pStartFormatted = $rawStart ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawStart)->format('d M Y')) : 'N/A';
+                                    $pEndFormatted = $rawEnd ? str_replace('Sep ', 'Sept ', \Carbon\Carbon::parse($rawEnd)->format('d M Y')) : 'N/A';
 
                                     $unitRate = ($monthsCount > 0 && $txBase > 0) ? round($txBase / $monthsCount, 2) : $txBase;
                                     if ($unitRate <= 0) {
@@ -598,7 +612,7 @@
                                         <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
                                     </div>
 
-                                    <!-- Transaction Card (Exact Super Admin Design) -->
+                                    <!-- Transaction Card (Exact Super Admin Design - Images 2 & 3) -->
                                     <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
                                         <!-- Top Header: Transaction Completed & Amount/Method -->
                                         <div class="d-flex justify-content-between align-items-start mb-2">
@@ -615,16 +629,16 @@
                                             </div>
                                         </div>
 
-                                        <!-- Coverage Period Bar (Exact Image 2 & 3: Clean row with dash separator & pill badge) -->
+                                        <!-- Coverage Period Bar (Exact Images 2 & 3: Clean row with arrow & pill badge) -->
                                         <div class="d-flex justify-content-between align-items-center py-2" style="font-size: 13px; border-top: 1px solid #f1f5f9;">
                                             <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
                                             <span class="text-dark fw-semibold">
-                                                {{ $pStartFormatted }} - {{ $pEndFormatted }} 
+                                                {{ $pStartFormatted }} &rarr; {{ $pEndFormatted }} 
                                                 <span class="badge border bg-white text-dark ms-2 fw-semibold px-2 py-1" style="border-radius: 6px; font-size: 11px; border-color: #cbd5e1 !important; color: #334155 !important;">{{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }}</span>
                                             </span>
                                         </div>
 
-                                        <!-- Duration & Math (Exact Image 2 & 3: Highlighted orange box with calculator icon & exact formula) -->
+                                        <!-- Duration & Math (Exact Images 2 & 3: Highlighted orange box with calculator icon & exact formula) -->
                                         <div class="rounded-2 p-2 px-3 mb-2 d-flex justify-content-between align-items-center" style="background-color: #fff7ed; border: 1px solid #fed7aa; font-size: 13px;">
                                             <span style="color: #ea580c; font-weight: 600;"><i class="fas fa-calculator me-2"></i> Duration & Math:</span>
                                             <span class="fw-bold font-monospace" style="color: #ea580c; font-size: 13.5px;">
@@ -726,7 +740,7 @@
                                         <div class="d-flex justify-content-between align-items-center py-2" style="font-size: 13px; border-top: 1px solid #f1f5f9;">
                                             <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
                                             <span class="text-dark fw-semibold">
-                                                {{ $pStart }} - {{ $pEnd }} 
+                                                {{ $pStart }} &rarr; {{ $pEnd }} 
                                                 <span class="badge border bg-white text-dark ms-2 fw-semibold px-2 py-1" style="border-radius: 6px; font-size: 11px; border-color: #cbd5e1 !important; color: #334155 !important;">{{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }}</span>
                                             </span>
                                         </div>
