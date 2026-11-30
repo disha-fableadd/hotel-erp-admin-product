@@ -201,4 +201,21 @@ class BillingAnchorPlanTest extends TestCase
         $this->assertGreaterThan('2026-09-15', Carbon::parse($plan->end_date)->toDateString());
         $this->assertEquals(15, (int) Carbon::parse($plan->end_date)->day);
     }
+
+    public function test_myplan_view_compiles_cleanly(): void
+    {
+        $compiler = app('blade.compiler');
+        $templatePath = resource_path('views/plans/myplan.blade.php');
+        $this->assertFileExists($templatePath);
+        $compiled = $compiler->compileString(file_get_contents($templatePath));
+        $this->assertNotEmpty($compiled);
+
+        // Verify compiled PHP has valid syntax
+        $tmpFile = tempnam(sys_get_temp_dir(), 'blade_test_');
+        file_put_contents($tmpFile, $compiled);
+        exec('php -l ' . escapeshellarg($tmpFile), $output, $returnCode);
+        @unlink($tmpFile);
+
+        $this->assertEquals(0, $returnCode, 'myplan.blade.php compiled with syntax errors: ' . implode("\n", $output));
+    }
 }
