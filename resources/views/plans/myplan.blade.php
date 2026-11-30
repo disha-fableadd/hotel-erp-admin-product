@@ -881,12 +881,6 @@
         }
         recalculateTotals();
     }
-        const expectedBase = unitPrice * cycles;
-        const discount = parseFloat(document.getElementById('discountInput').value) || 0;
-        const finalBase = Math.max(0, expectedBase - discount);
-        document.getElementById('finalBaseInput').value = finalBase.toFixed(2);
-        recalculateTotals();
-    }
 
     function onDiscountInputChanged() {
         const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
