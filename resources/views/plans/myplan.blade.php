@@ -71,11 +71,39 @@
     </div>
 
     @php
-        $isTenantGst = (bool) (tenant('is_gst') || (tenant('gst_type') === 'withGst'));
-        $tenantGstRate = (float) (tenant('gst_rate') ?? (tenant('gst_percentage') ?? 18));
+        $anchorService = app(\App\Services\BillingAnchorService::class);
+        $sched = isset($renewalSchedule) && is_array($renewalSchedule)
+            ? $renewalSchedule
+            : $anchorService->calculateRenewalSchedule($plan);
+
+        $anchorDay = $sched['billing_anchor_day'] ?? ($plan->billing_anchor_day ?? ($plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->day : 1));
+        $totalCycles = $sched['total_cycles'] ?? 1;
+        $overdueCycles = $sched['overdue_cycles'] ?? 0;
+        $unitRenewalPrice = $sched['unit_renewal_price'] ?? ($plan->renewal_price ?? ($plan->total_amount ?? $plan->price ?? 0));
+        if ($unitRenewalPrice <= 0) {
+            $unitRenewalPrice = (float)($plan->final_price ?? ($plan->total_amount ?? $plan->price ?? 199));
+        }
+
         $suggestedEndDateRaw = $sched['suggested_end_date'] ?? null;
         $previousEndDateRaw = $sched['previous_end_date'] ?? ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('Y-m-d') : \Carbon\Carbon::today()->format('Y-m-d'));
         $todayRaw = \Carbon\Carbon::today()->format('Y-m-d');
+
+        // Fixed Anchor Date calculation (e.g. Day 28 from initial purchase start_date)
+        $daysInThisMonth = \Carbon\Carbon::today()->daysInMonth;
+        $clampedAnchorDay = min($anchorDay, $daysInThisMonth);
+        $anchorRenewalDateRaw = \Carbon\Carbon::today()->setDay($clampedAnchorDay)->format('Y-m-d');
+        $defaultRenewalDate = $anchorRenewalDateRaw;
+
+        if (empty($suggestedEndDateRaw)) {
+            $suggestedEndDateRaw = $anchorService->stepForwardOneCycle(
+                \Carbon\Carbon::parse($previousEndDateRaw),
+                $anchorDay,
+                $plan->duration ?: 'month'
+            )->format('Y-m-d');
+        }
+
+        $isTenantGst = (bool) (tenant('is_gst') || (tenant('gst_type') === 'withGst'));
+        $tenantGstRate = (float) (tenant('gst_rate') ?? (tenant('gst_percentage') ?? 18));
         $planDaysRemaining = 0;
         $isFutureOrToday = false;
         if ($plan->end_date) {
@@ -84,42 +112,25 @@
             $planDaysRemaining = $now->diffInDays($endDate, false); 
             $isFutureOrToday = $endDate->greaterThanOrEqualTo($now);
         }
-        $currentCycle = strtolower(trim((string)($plan->duration ?? 'year')));
+        $currentCycle = strtolower(trim((string)($plan->duration ?? 'month')));
 
-        $anchorService = app(\App\Services\BillingAnchorService::class);
-        $sched = isset($renewalSchedule) && is_array($renewalSchedule)
-            ? $renewalSchedule
-            : $anchorService->calculateRenewalSchedule($plan);
-
-        $anchorDay = $sched['billing_anchor_day'] ?? ($plan->billing_anchor_day ?? 1);
-        $totalCycles = $sched['total_cycles'] ?? 1;
-        $overdueCycles = $sched['overdue_cycles'] ?? 0;
-        $unitRenewalPrice = $sched['unit_renewal_price'] ?? ($plan->renewal_price ?? ($plan->total_amount ?? $plan->price ?? 0));
-        $totalRenewalPayable = $sched['expected_base_amount'] ?? ($unitRenewalPrice * $totalCycles);
-
-        $extendedRenewalStartDate = ($plan->end_date && $isFutureOrToday)
-            ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y')
-            : \Carbon\Carbon::today()->format('d-m-Y');
-        $extendedRenewalDate = !empty($sched['suggested_end_date'])
-            ? \Carbon\Carbon::parse($sched['suggested_end_date'])->format('d-m-Y')
+        $extendedRenewalDate = !empty($suggestedEndDateRaw)
+            ? \Carbon\Carbon::parse($suggestedEndDateRaw)->format('d-m-Y')
             : ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->addMonth()->format('d-m-Y') : \Carbon\Carbon::today()->addMonth()->format('d-m-Y'));
 
         $latestPayment = !empty($paymentHistory) && is_array($paymentHistory) ? ($paymentHistory[0] ?? null) : null;
-        $latestTxnAmount = $latestPayment ? (float)($latestPayment['total_amount'] ?? $latestPayment['amount'] ?? 0) : 0;
         $displayRenewalMode = (!empty($latestPayment['anchor_mode']) && $latestPayment['anchor_mode'] === 'reset_anchor')
             ? 'Reset Anchor'
             : 'Keep Anchor';
 
-        $displayRenewalAmount = ($latestTxnAmount > 0)
-            ? $latestTxnAmount
-            : (($totalRenewalPayable > 0)
-                ? (float)$totalRenewalPayable
-                : (($plan->renewal_price && (float)$plan->renewal_price > 0)
-                    ? (float)$plan->renewal_price
-                    : (float)($plan->total_amount ?? $plan->price ?? 0)));
+        // Requirement: Show unit renewal amount, not multiplied amount from prior catch-up transactions
+        $displayRenewalAmount = $unitRenewalPrice;
 
-        $effectiveBaseAmount = ($displayRenewalAmount > 0) ? $displayRenewalAmount : $totalRenewalPayable;
-        $effectiveUnitPrice = ($unitRenewalPrice > 0) ? $unitRenewalPrice : ($effectiveBaseAmount / max(1, $totalCycles));
+        // Modal initial values: calculated strictly according to cycle charge
+        $initialCyclesToCharge = max(1, $totalCycles);
+        $initialExpectedBase = round($unitRenewalPrice * $initialCyclesToCharge, 2);
+        $initialTaxAmount = $isTenantGst ? round($initialExpectedBase * $tenantGstRate / 100, 2) : 0;
+        $initialTotalPayable = round($initialExpectedBase + $initialTaxAmount, 2);
     @endphp
 
     <div class="card mb-4 border-0" style="background: linear-gradient(to right, #24355c, #d27936); color: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
@@ -257,14 +268,14 @@
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">Payment / Renewal Date</label>
                             <div class="input-group">
-                                <input type="date" class="form-control" id="renewalDateInput" value="{{ $todayRaw }}" onchange="onRenewalDateChanged()">
+                                <input type="date" class="form-control" id="renewalDateInput" value="{{ $anchorRenewalDateRaw }}" onchange="onRenewalDateChanged()">
                                 <span class="input-group-text bg-white"><i class="far fa-calendar-alt text-muted"></i></span>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">New Validity End Date</label>
                             <div class="input-group">
-                                <input type="date" class="form-control" id="newEndDateInput" value="{{ $suggestedEndDateRaw ?: \Carbon\Carbon::today()->addMonth()->format('Y-m-d') }}" onchange="recalculateTotals()" disabled>
+                                <input type="date" class="form-control" id="newEndDateInput" value="{{ $suggestedEndDateRaw }}" onchange="recalculateTotals()" disabled>
                                 <span class="input-group-text bg-white"><i class="far fa-calendar-alt text-muted"></i></span>
                             </div>
                         </div>
@@ -276,7 +287,7 @@
                             <label class="form-label text-muted small fw-semibold mb-1">Cycles to Charge</label>
                             <select class="form-select" id="cyclesChargedSelect" onchange="onCyclesChargedChanged()" disabled>
                                 @for($i = 1; $i <= max(1, $totalCycles); $i++)
-                                    <option value="{{ $i }}" {{ $i == $totalCycles ? 'selected' : '' }}>{{ $i }} of {{ $totalCycles }}</option>
+                                    <option value="{{ $i }}" {{ $i == $initialCyclesToCharge ? 'selected' : '' }}>{{ $i }} of {{ $totalCycles }}</option>
                                 @endfor
                             </select>
                         </div>
@@ -286,7 +297,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label text-muted small fw-semibold mb-1">Final Base (₹)</label>
-                            <input type="number" step="any" min="0" class="form-control" id="finalBaseInput" value="{{ $effectiveBaseAmount }}" disabled oninput="onFinalBaseInputChanged()">
+                            <input type="number" step="any" min="0" class="form-control" id="finalBaseInput" value="{{ $initialExpectedBase }}" disabled oninput="onFinalBaseInputChanged()">
                         </div>
                     </div>
 
@@ -294,7 +305,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">Unit Cycle Price</label>
-                            <input type="text" class="form-control bg-light" readonly value="₹{{ number_format($effectiveUnitPrice, 2) }} / {{ ucfirst($plan->duration ?? 'Monthly') }}">
+                            <input type="text" class="form-control bg-light" readonly value="₹{{ number_format($unitRenewalPrice, 2) }} / {{ ucfirst($plan->duration ?? 'Monthly') }}">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label text-muted small fw-semibold mb-1">Payment Method</label>
@@ -315,11 +326,11 @@
                     <div class="bg-light rounded p-3 mb-3 border">
                         <div class="d-flex justify-content-between mb-1" style="font-size: 13.5px;">
                             <span class="text-muted">Calculated Base Amount:</span>
-                            <span class="fw-semibold text-dark" id="displayBaseAmount">₹{{ number_format($effectiveBaseAmount, 2) }}</span>
+                            <span class="fw-semibold text-dark" id="displayBaseAmount">₹{{ number_format($initialExpectedBase, 2) }}</span>
                         </div>
                         <div class="d-flex justify-content-between mb-1 {{ $isTenantGst ? '' : 'd-none' }}" id="taxRow" style="font-size: 13.5px;">
                             <span class="text-muted">GST ({{ $tenantGstRate }}%):</span>
-                            <span class="fw-semibold text-dark" id="displayTaxAmount">₹0.00</span>
+                            <span class="fw-semibold text-dark" id="displayTaxAmount">₹{{ number_format($initialTaxAmount, 2) }}</span>
                         </div>
                         <div class="d-flex justify-content-between mb-1 d-none text-success" id="discountRow" style="font-size: 13.5px;">
                             <span class="fw-semibold">Discount Applied:</span>
@@ -328,7 +339,7 @@
                         <hr class="my-2">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-bold" style="font-size: 15px;">Total Payable:</span>
-                            <span class="fw-bold fs-4" style="color: #ea580c;" id="displayTotalPayable">₹{{ number_format($effectiveBaseAmount, 2) }}</span>
+                            <span class="fw-bold fs-4" style="color: #ea580c;" id="displayTotalPayable">₹{{ number_format($initialTotalPayable, 2) }}</span>
                         </div>
                     </div>
 
@@ -341,7 +352,7 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn text-white fw-bold px-4" id="btnConfirmRenewal" style="background-color: #24355c;" onclick="processRenewalPayment()">
                         <span class="spinner-border spinner-border-sm me-1 d-none" id="renewalSpinner"></span>
-                        <i class="fas fa-lock me-1"></i> <span id="btnPayText">Pay ₹{{ number_format($effectiveBaseAmount, 2) }} & Renew</span>
+                        <i class="fas fa-lock me-1"></i> <span id="btnPayText">Pay ₹{{ number_format($initialTotalPayable, 2) }} & Renew</span>
                     </button>
                 </div>
             </div>
@@ -489,104 +500,221 @@
         </div>
     </div>
 
-    <!-- Plan History Modal -->
+    <!-- Plan History Modal (Matches Exact Super Admin Transaction History Design - Image 5) -->
     <div class="modal fade" id="planHistoryModal" tabindex="-1" aria-labelledby="planHistoryModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-xl modal-dialog-centered">
-            <div class="modal-content border-0 shadow" style="border-radius: 12px;">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
                 <div class="modal-header border-bottom-0 pt-4 pb-2 px-4 d-flex justify-content-between align-items-center">
-                    <h5 class="modal-title" id="planHistoryModalLabel" style="font-weight: 700; color: #333;"><i class="fas fa-history text-secondary me-2"></i> Plan & Payment History</h5>
+                    <div class="d-flex align-items-center">
+                        <span class="rounded-circle p-2 me-2 d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #ffedd5; color: #ea580c;">
+                            <i class="fas fa-history fs-6"></i>
+                        </span>
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="planHistoryModalLabel">Transaction History</h5>
+                        <span class="badge ms-2" style="background-color: #ffedd5; color: #ea580c; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 4px;">ERP</span>
+                    </div>
                     <button type="button" class="btn-close-custom btn-close-dark-style" data-bs-dismiss="modal" aria-label="Close">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
-                <div class="modal-body p-4">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Plan / Description</th>
-                                    <th>Type</th>
-                                    <th>Payment Method</th>
-                                    <th>Amount</th>
-                                    <th>Status</th>
-                                    <th class="text-center" style="width: 100px;">Invoice / Receipt</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @if(!empty($paymentHistory) && count($paymentHistory) > 0)
-                                    @foreach($paymentHistory as $tx)
-                                        <tr>
-                                            <td>
-                                                <strong>{{ !empty($tx['created_at']) ? \Carbon\Carbon::parse($tx['created_at'])->format('d M Y, h:i A') : 'N/A' }}</strong>
-                                            </td>
-                                            <td>
-                                                <div class="fw-bold text-dark">{{ $plan->name ?? 'Subscription Plan' }}</div>
-                                                <small class="text-muted">{{ $tx['description'] ?? ($tx['razorpay_order_id'] ?? '-') }}</small>
-                                            </td>
-                                            <td>
-                                                <span class="badge {{ ($tx['payment_type'] ?? '') === 'renewal' ? 'bg-info text-white' : 'bg-primary text-white' }}" style="text-transform: uppercase;">
-                                                    {{ $tx['payment_type'] ?? 'Purchase' }}
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <i class="fas fa-credit-card me-1 text-muted"></i> {{ $tx['payment_method'] ?? 'Razorpay' }}
-                                            </td>
-                                            <td class="fw-bold text-dark">
-                                                ₹{{ number_format((float) ($tx['amount'] ?? 0), 2) }}
-                                            </td>
-                                            <td>
-                                                @php
-                                                    $st = strtolower(trim((string) ($tx['status'] ?? 'pending')));
-                                                @endphp
-                                                @if(in_array($st, ['paid', 'completed', 'success']))
-                                                    <span class="badge bg-success"><i class="fas fa-check-circle me-1"></i> Paid</span>
-                                                @elseif($st === 'pending')
-                                                    <span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i> Pending</span>
-                                                @else
-                                                    <span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i> {{ ucfirst($st) }}</span>
-                                                @endif
-                                            </td>
-                                            <td class="text-center">
-                                                <a href="{{ route('plans.invoice.pdf', ['transaction_id' => $tx['id'] ?? null]) }}" target="_blank" class="btn btn-sm text-white" style="background-color: #eb5e28; border-radius: 4px; padding: 4px 10px;" title="Download PDF Invoice / Receipt">
-                                                    <i class="fas fa-file-pdf me-1"></i> PDF
-                                                </a>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                @elseif(!empty($planHistory) && count($planHistory) > 0)
-                                    @foreach($planHistory as $historyItem)
-                                        <tr>
-                                            <td>{{ $historyItem->created_at ? \Carbon\Carbon::parse($historyItem->created_at)->format('d M Y') : 'N/A' }}</td>
-                                            <td>
-                                                <div class="fw-bold">{{ $historyItem->name }}</div>
-                                                <small class="text-muted">{{ $historyItem->start_date ? \Carbon\Carbon::parse($historyItem->start_date)->format('d-m-Y') : '-' }} to {{ $historyItem->end_date ? \Carbon\Carbon::parse($historyItem->end_date)->format('d-m-Y') : '-' }}</small>
-                                            </td>
-                                            <td><span class="badge bg-primary text-white">SUBSCRIPTION</span></td>
-                                            <td>Online</td>
-                                            <td class="fw-bold">₹{{ number_format($historyItem->total_amount ?? $historyItem->price ?? 0, 2) }}</td>
-                                            <td>
-                                                @if($historyItem->is_active)
-                                                    <span class="badge bg-success">Active</span>
-                                                @else
-                                                    <span class="badge bg-secondary">Inactive</span>
-                                                @endif
-                                            </td>
-                                            <td class="text-center">
-                                                <a href="{{ route('plans.invoice.pdf', $historyItem->id) }}" target="_blank" class="btn btn-sm text-white" style="background-color: #eb5e28; border-radius: 4px; padding: 4px 10px;" title="Download PDF Invoice">
-                                                    <i class="fas fa-file-pdf me-1"></i> PDF
-                                                </a>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                @else
-                                    <tr>
-                                        <td colspan="7" class="text-center py-4 text-muted">No plan payment history found.</td>
-                                    </tr>
-                                @endif
-                            </tbody>
-                        </table>
+                <div class="modal-body px-4 py-3">
+                    <!-- Top Summary Stats (Matches Image 5) -->
+                    <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
+                        <div class="p-2 px-3 rounded-3 d-flex align-items-center gap-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; min-width: 150px;">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #eff6ff; color: #3b82f6;">
+                                <i class="far fa-clock"></i>
+                            </div>
+                            <div>
+                                <div class="text-muted" style="font-size: 11px; font-weight: 500;">Status</div>
+                                <div>
+                                    <span class="badge rounded-pill" style="background-color: #ffedd5; color: #ea580c; border: 1px solid #fed7aa; padding: 3px 10px; font-size: 11px; font-weight: 600;">Active</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-2 px-3 rounded-3 d-flex align-items-center gap-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; min-width: 170px;">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #ecfdf5; color: #10b981;">
+                                <i class="fas fa-sync-alt"></i>
+                            </div>
+                            <div>
+                                <div class="text-muted" style="font-size: 11px; font-weight: 500;">Recurring Rate:</div>
+                                <div class="fw-bold text-dark" style="font-size: 17px;">₹{{ number_format($unitRenewalPrice, 0) }}</div>
+                            </div>
+                        </div>
                     </div>
+
+                    <!-- Timeline List of Transactions -->
+                    @php
+                        $txList = !empty($paymentHistory) && count($paymentHistory) > 0 ? $paymentHistory : [];
+                    @endphp
+
+                    @if(!empty($txList) && count($txList) > 0)
+                        <div class="position-relative ms-2 ps-4" style="border-left: 2px solid #e2e8f0;">
+                            @foreach($txList as $index => $tx)
+                                @php
+                                    $isFirst = ($index === 0);
+                                    $txTotal = (float)($tx['total_amount'] ?? ($tx['amount'] ?? 0));
+                                    $txBase = (float)($tx['base_amount'] ?? ($txTotal > 0 ? $txTotal : 0));
+                                    $txTax = (float)($tx['tax_amount'] ?? 0);
+                                    $txMethod = strtoupper((string)($tx['payment_method'] ?? 'CASH'));
+                                    
+                                    // Parse coverage dates
+                                    $pStartFormatted = !empty($tx['period_start']) 
+                                        ? \Carbon\Carbon::parse($tx['period_start'])->format('d M Y') 
+                                        : (!empty($tx['start_date']) ? \Carbon\Carbon::parse($tx['start_date'])->format('d M Y') : (!empty($tx['created_at']) ? \Carbon\Carbon::parse($tx['created_at'])->format('d M Y') : 'N/A'));
+                                    $pEndFormatted = !empty($tx['period_end']) 
+                                        ? \Carbon\Carbon::parse($tx['period_end'])->format('d M Y') 
+                                        : (!empty($tx['end_date']) ? \Carbon\Carbon::parse($tx['end_date'])->format('d M Y') : 'N/A');
+
+                                    $notesText = $tx['notes'] ?? ($tx['description'] ?? ('Renewal processed for client ' . (auth()->user()->name ?? 'disha') . ' (Keep anchor charge all)'));
+                                    $txnRef = $tx['id'] ?? ($tx['razorpay_payment_id'] ?? ($index + 1));
+                                @endphp
+
+                                <div class="position-relative mb-4">
+                                    <!-- Timeline Dot Indicator -->
+                                    <div class="position-absolute d-flex align-items-center justify-content-center text-white" 
+                                         style="left: -35px; top: 18px; width: 22px; height: 22px; border-radius: 50%; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; box-shadow: 0 0 0 4px {{ $isFirst ? '#d1fae5' : '#dbeafe' }}; font-size: 10px;">
+                                        <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                    </div>
+
+                                    <!-- Transaction Card (Exact Image 5 Styling) -->
+                                    <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
+                                        <!-- Top Header: Transaction Completed & Amount/Method -->
+                                        <div class="d-flex justify-content-between align-items-start mb-2">
+                                            <div class="d-flex align-items-center">
+                                                <span class="rounded-circle d-flex align-items-center justify-content-center text-white me-2" 
+                                                      style="width: 24px; height: 24px; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; font-size: 11px;">
+                                                    <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                                </span>
+                                                <h6 class="fw-bold mb-0 text-dark" style="font-size: 15px;">Transaction Completed</h6>
+                                            </div>
+                                            <div class="text-end">
+                                                <div class="fw-bold text-dark" style="font-size: 18px; line-height: 1.2;">₹{{ number_format($txTotal, 0) }}</div>
+                                                <div class="text-muted" style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">VIA {{ $txMethod }}</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Coverage Period Bar -->
+                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
+                                            <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
+                                            <strong class="text-dark">{{ $pStartFormatted }} &rarr; {{ $pEndFormatted }}</strong>
+                                        </div>
+
+                                        <!-- Details Breakdown Table -->
+                                        <div class="pt-1">
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13.5px;">
+                                                <span class="text-muted">Plan Amount</span>
+                                                <span class="fw-semibold text-dark">₹{{ number_format($txBase, 0) }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13.5px;">
+                                                <span class="text-muted">GST Status</span>
+                                                @if($txTax > 0)
+                                                    <span class="badge bg-light text-dark border" style="font-size: 11px; font-weight: 500;">
+                                                        With GST ({{ (float)($tx['gst_rate'] ?? 18) }}%): ₹{{ number_format($txTax, 2) }}
+                                                    </span>
+                                                @else
+                                                    <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
+                                                @endif
+                                            </div>
+                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
+                                            <div class="d-flex justify-content-between py-1 align-items-center">
+                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount</span>
+                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($txTotal, 0) }}</strong>
+                                            </div>
+                                        </div>
+
+                                        <!-- Footer inside Card: Note & Txn Ref & Invoice Link -->
+                                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2 flex-wrap gap-2" style="border-top: 1px solid #f1f5f9; font-size: 12px;">
+                                            <div class="text-muted d-flex align-items-center flex-grow-1" style="min-width: 0;">
+                                                <i class="fas fa-tag text-danger me-2"></i>
+                                                <span class="fw-semibold text-dark me-1">Note:</span>
+                                                <span class="text-truncate text-muted">{{ $notesText }}</span>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                                <span class="text-muted font-monospace">Txn Ref: {{ $txnRef }}</span>
+                                                <a href="{{ route('plans.invoice.pdf', ['transaction_id' => $tx['id'] ?? null]) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px; border-radius: 4px;" title="Download Invoice">
+                                                    <i class="fas fa-file-pdf text-danger me-1"></i> Invoice
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @elseif(!empty($planHistory) && count($planHistory) > 0)
+                        <div class="position-relative ms-2 ps-4" style="border-left: 2px solid #e2e8f0;">
+                            @foreach($planHistory as $index => $historyItem)
+                                @php
+                                    $isFirst = ($index === 0);
+                                    $itemTotal = (float)($historyItem->total_amount ?? $historyItem->price ?? 0);
+                                    $pStart = $historyItem->start_date ? \Carbon\Carbon::parse($historyItem->start_date)->format('d M Y') : 'N/A';
+                                    $pEnd = $historyItem->end_date ? \Carbon\Carbon::parse($historyItem->end_date)->format('d M Y') : 'N/A';
+                                @endphp
+                                <div class="position-relative mb-4">
+                                    <div class="position-absolute d-flex align-items-center justify-content-center text-white" 
+                                         style="left: -35px; top: 18px; width: 22px; height: 22px; border-radius: 50%; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; box-shadow: 0 0 0 4px {{ $isFirst ? '#d1fae5' : '#dbeafe' }}; font-size: 10px;">
+                                        <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                    </div>
+                                    <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
+                                        <div class="d-flex justify-content-between align-items-start mb-2">
+                                            <div class="d-flex align-items-center">
+                                                <span class="rounded-circle d-flex align-items-center justify-content-center text-white me-2" 
+                                                      style="width: 24px; height: 24px; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; font-size: 11px;">
+                                                    <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                                </span>
+                                                <h6 class="fw-bold mb-0 text-dark" style="font-size: 15px;">Transaction Completed</h6>
+                                            </div>
+                                            <div class="text-end">
+                                                <div class="fw-bold text-dark" style="font-size: 18px; line-height: 1.2;">₹{{ number_format($itemTotal, 0) }}</div>
+                                                <div class="text-muted" style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">VIA CASH</div>
+                                            </div>
+                                        </div>
+                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
+                                            <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
+                                            <strong class="text-dark">{{ $pStart }} &rarr; {{ $pEnd }}</strong>
+                                        </div>
+                                        <div class="pt-1">
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13.5px;">
+                                                <span class="text-muted">Plan Amount</span>
+                                                <span class="fw-semibold text-dark">₹{{ number_format($itemTotal, 0) }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13.5px;">
+                                                <span class="text-muted">GST Status</span>
+                                                <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
+                                            </div>
+                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
+                                            <div class="d-flex justify-content-between py-1 align-items-center">
+                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount</span>
+                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($itemTotal, 0) }}</strong>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2" style="border-top: 1px solid #f1f5f9; font-size: 12px;">
+                                            <div class="text-muted d-flex align-items-center">
+                                                <i class="fas fa-tag text-danger me-2"></i>
+                                                <span class="fw-semibold text-dark me-1">Note:</span>
+                                                <span class="text-muted">Subscription Plan: {{ $historyItem->name }}</span>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="text-muted font-monospace">Txn Ref: {{ $historyItem->id }}</span>
+                                                <a href="{{ route('plans.invoice.pdf', $historyItem->id) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px; border-radius: 4px;">
+                                                    <i class="fas fa-file-pdf text-danger me-1"></i> Invoice
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="text-center py-5 text-muted">
+                            <i class="fas fa-receipt fa-3x mb-3 text-secondary opacity-50"></i>
+                            <h6>No transaction history recorded yet.</h6>
+                            <p class="small">Completed renewals and purchases will appear here with full invoice breakdowns.</p>
+                        </div>
+                    @endif
+                </div>
+                <div class="modal-footer bg-white border-0 px-4 py-3 d-flex justify-content-between align-items-center">
+                    <span class="text-muted small">{{ count($txList) ?: count($planHistory ?? []) }} transactions recorded</span>
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-semibold" data-bs-dismiss="modal" style="border-radius: 8px;">Close History</button>
                 </div>
             </div>
         </div>
@@ -604,7 +732,8 @@
     const unitPrice = {{ (float)$unitRenewalPrice }};
     const maxCycles = {{ max(1, (int)$totalCycles) }};
     const originalAnchorDay = {{ (int)$anchorDay }};
-    const defaultSuggestedEndDate = '{{ $suggestedEndDateRaw ?: \Carbon\Carbon::today()->addMonth()->format("Y-m-d") }}';
+    const defaultSuggestedEndDate = '{{ $suggestedEndDateRaw }}';
+    const anchorRenewalDateStr = '{{ $anchorRenewalDateRaw }}';
     const todayDateStr = '{{ $todayRaw }}';
     const isTenantGst = {{ $isTenantGst ? 'true' : 'false' }};
     const tenantGstRate = {{ $tenantGstRate }};
@@ -627,6 +756,23 @@
             alert(text);
             if (callback) callback();
         }
+    }
+
+    // Advance date preserving anchor day and month clamping
+    function stepForwardAnchorDate(baseDateStr, anchorDay, cycleStr, stepCount) {
+        const parts = (baseDateStr || anchorRenewalDateStr).split('-');
+        let y = parseInt(parts[0], 10);
+        let m = parseInt(parts[1], 10);
+        if (cycleStr && cycleStr.includes('year')) {
+            y += stepCount;
+        } else {
+            const totalM = m + stepCount;
+            y += Math.floor((totalM - 1) / 12);
+            m = ((totalM - 1) % 12) + 1;
+        }
+        const daysInMonth = new Date(y, m, 0).getDate();
+        const day = Math.min(anchorDay, daysInMonth);
+        return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
 
     // Select Billing Anchor & Renewal Mode
@@ -660,13 +806,16 @@
             finalBaseInput.disabled = true;
             newEndDateInput.value = defaultSuggestedEndDate;
             newEndDateInput.disabled = true;
-            renewalDateInput.value = todayDateStr;
+            // Date is same as first purchase time (Anchor Day 28, not today's date)
+            renewalDateInput.value = anchorRenewalDateStr;
             notesWrapper.classList.add('d-none');
         } else if (mode === 'keep_anchor_negotiate') {
             cyclesSelect.disabled = false;
             discountInput.disabled = false;
             finalBaseInput.disabled = false;
             newEndDateInput.disabled = false;
+            renewalDateInput.value = anchorRenewalDateStr;
+            finalBaseInput.value = (unitPrice * (parseInt(cyclesSelect.value) || 1)).toFixed(2);
             notesWrapper.classList.remove('d-none');
         } else if (mode === 'reset_anchor') {
             cyclesSelect.value = 1;
@@ -676,6 +825,7 @@
             finalBaseInput.value = unitPrice.toFixed(2);
             finalBaseInput.disabled = false;
             newEndDateInput.disabled = false;
+            renewalDateInput.value = todayDateStr;
             notesWrapper.classList.remove('d-none');
 
             // Reset Anchor sets new end date to renewalDate + 1 cycle
@@ -702,12 +852,35 @@
     function onRenewalDateChanged() {
         if (activeRenewalMode === 'reset_anchor') {
             computeResetAnchorEndDate();
+        } else {
+            const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+            document.getElementById('newEndDateInput').value = stepForwardAnchorDate(
+                document.getElementById('renewalDateInput').value,
+                originalAnchorDay,
+                currentBillingDuration,
+                cycles
+            );
         }
         recalculateTotals();
     }
 
     function onCyclesChargedChanged() {
         const cycles = parseInt(document.getElementById('cyclesChargedSelect').value) || 1;
+        const expectedBase = unitPrice * cycles;
+        const discount = parseFloat(document.getElementById('discountInput').value) || 0;
+        const finalBase = Math.max(0, expectedBase - discount);
+        document.getElementById('finalBaseInput').value = finalBase.toFixed(2);
+
+        if (activeRenewalMode !== 'reset_anchor') {
+            document.getElementById('newEndDateInput').value = stepForwardAnchorDate(
+                document.getElementById('renewalDateInput').value,
+                originalAnchorDay,
+                currentBillingDuration,
+                cycles
+            );
+        }
+        recalculateTotals();
+    }
         const expectedBase = unitPrice * cycles;
         const discount = parseFloat(document.getElementById('discountInput').value) || 0;
         const finalBase = Math.max(0, expectedBase - discount);
