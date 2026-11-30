@@ -84,7 +84,6 @@
             $unitRenewalPrice = (float)($plan->final_price ?? ($plan->total_amount ?? $plan->price ?? 199));
         }
 
-        $suggestedEndDateRaw = $sched['suggested_end_date'] ?? null;
         $previousEndDateRaw = $sched['previous_end_date'] ?? ($plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('Y-m-d') : \Carbon\Carbon::today()->format('Y-m-d'));
         $todayRaw = \Carbon\Carbon::today()->format('Y-m-d');
 
@@ -94,13 +93,17 @@
         $anchorRenewalDateRaw = \Carbon\Carbon::today()->setDay($clampedAnchorDay)->format('Y-m-d');
         $defaultRenewalDate = $anchorRenewalDateRaw;
 
-        if (empty($suggestedEndDateRaw)) {
-            $suggestedEndDateRaw = $anchorService->stepForwardOneCycle(
-                \Carbon\Carbon::parse($previousEndDateRaw),
-                $anchorDay,
-                $plan->duration ?: 'month'
-            )->format('Y-m-d');
-        }
+        // Modal initial values: calculated strictly according to cycle charge
+        $initialCyclesToCharge = max(1, $totalCycles);
+
+        // Suggested end date starts from anchorRenewalDateRaw and advances by initialCyclesToCharge
+        // e.g. 2026-11-28 + 1 month = 2026-12-28 (12/28/2026)
+        $suggestedEndDateRaw = $anchorService->stepForwardOneCycle(
+            \Carbon\Carbon::parse($anchorRenewalDateRaw),
+            $anchorDay,
+            $plan->duration ?: 'month',
+            $initialCyclesToCharge
+        )->format('Y-m-d');
 
         $isTenantGst = (bool) (tenant('is_gst') || (tenant('gst_type') === 'withGst'));
         $tenantGstRate = (float) (tenant('gst_rate') ?? (tenant('gst_percentage') ?? 18));
@@ -555,15 +558,31 @@
                                     $txTotal = (float)($tx['total_amount'] ?? ($tx['amount'] ?? 0));
                                     $txBase = (float)($tx['base_amount'] ?? ($txTotal > 0 ? $txTotal : 0));
                                     $txTax = (float)($tx['tax_amount'] ?? 0);
+                                    $txDiscount = (float)($tx['discount_amount'] ?? 0);
                                     $txMethod = strtoupper((string)($tx['payment_method'] ?? 'CASH'));
                                     
                                     // Parse coverage dates
-                                    $pStartFormatted = !empty($tx['period_start']) 
-                                        ? \Carbon\Carbon::parse($tx['period_start'])->format('d M Y') 
-                                        : (!empty($tx['start_date']) ? \Carbon\Carbon::parse($tx['start_date'])->format('d M Y') : (!empty($tx['created_at']) ? \Carbon\Carbon::parse($tx['created_at'])->format('d M Y') : 'N/A'));
-                                    $pEndFormatted = !empty($tx['period_end']) 
-                                        ? \Carbon\Carbon::parse($tx['period_end'])->format('d M Y') 
-                                        : (!empty($tx['end_date']) ? \Carbon\Carbon::parse($tx['end_date'])->format('d M Y') : 'N/A');
+                                    $rawStart = !empty($tx['period_start']) ? $tx['period_start'] : (!empty($tx['start_date']) ? $tx['start_date'] : ($tx['created_at'] ?? null));
+                                    $rawEnd = !empty($tx['period_end']) ? $tx['period_end'] : (!empty($tx['end_date']) ? $tx['end_date'] : null);
+
+                                    $pStartFormatted = $rawStart ? \Carbon\Carbon::parse($rawStart)->format('d M Y') : 'N/A';
+                                    $pEndFormatted = $rawEnd ? \Carbon\Carbon::parse($rawEnd)->format('d M Y') : 'N/A';
+
+                                    // Calculate months / duration for easy understanding
+                                    $monthsCount = 1;
+                                    if (!empty($tx['cycles_charged']) && (int)$tx['cycles_charged'] > 0) {
+                                        $monthsCount = (int)$tx['cycles_charged'];
+                                    } elseif ($rawStart && $rawEnd) {
+                                        $dStart = \Carbon\Carbon::parse($rawStart);
+                                        $dEnd = \Carbon\Carbon::parse($rawEnd);
+                                        $diffDays = $dStart->diffInDays($dEnd);
+                                        $monthsCount = max(1, (int)round($diffDays / 30));
+                                    }
+
+                                    $unitRate = ($monthsCount > 0 && $txBase > 0) ? round($txBase / $monthsCount, 2) : $txBase;
+                                    if ($unitRate <= 0) {
+                                        $unitRate = $unitRenewalPrice;
+                                    }
 
                                     $notesText = $tx['notes'] ?? ($tx['description'] ?? ('Renewal processed for client ' . (auth()->user()->name ?? 'disha') . ' (Keep anchor charge all)'));
                                     $txnRef = $tx['id'] ?? ($tx['razorpay_payment_id'] ?? ($index + 1));
@@ -576,7 +595,7 @@
                                         <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
                                     </div>
 
-                                    <!-- Transaction Card (Exact Image 5 Styling) -->
+                                    <!-- Transaction Card (Exact Image 5 Styling with Clear Month Multiplication) -->
                                     <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
                                         <!-- Top Header: Transaction Completed & Amount/Method -->
                                         <div class="d-flex justify-content-between align-items-start mb-2">
@@ -596,17 +615,42 @@
                                         <!-- Coverage Period Bar -->
                                         <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
                                             <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
-                                            <strong class="text-dark">{{ $pStartFormatted }} &rarr; {{ $pEndFormatted }}</strong>
+                                            <strong class="text-dark">
+                                                {{ $pStartFormatted }} &rarr; {{ $pEndFormatted }} 
+                                                <span class="badge bg-secondary-subtle text-dark border ms-1 fw-bold" style="font-size: 11px;">{{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }}</span>
+                                            </strong>
+                                        </div>
+
+                                        <!-- Clear Multiplication Formula (Easy for client to understand) -->
+                                        <div class="rounded-2 p-2 px-3 mb-2 d-flex justify-content-between align-items-center" style="background-color: #fff7ed; border: 1px solid #fed7aa; font-size: 13px;">
+                                            <span style="color: #9a3412;"><i class="fas fa-calculator me-1"></i> <strong>Duration & Math:</strong></span>
+                                            <span class="fw-bold font-monospace" style="color: #ea580c; font-size: 13.5px;">
+                                                ₹{{ number_format($unitRate, 0) }} &times; {{ $monthsCount }} {{ $monthsCount > 1 ? 'Months' : 'Month' }} = ₹{{ number_format($txBase, 0) }}
+                                            </span>
                                         </div>
 
                                         <!-- Details Breakdown Table -->
                                         <div class="pt-1">
-                                            <div class="d-flex justify-content-between py-1" style="font-size: 13.5px;">
-                                                <span class="text-muted">Plan Amount</span>
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Rate per Month:</span>
+                                                <span class="fw-semibold text-dark">₹{{ number_format($unitRate, 0) }} / Month</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Total Cycles Billed:</span>
+                                                <span class="fw-semibold text-dark">{{ $monthsCount }} {{ $monthsCount > 1 ? 'Months (' . $monthsCount . ' Cycles)' : 'Month (1 Cycle)' }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Plan Base Amount:</span>
                                                 <span class="fw-semibold text-dark">₹{{ number_format($txBase, 0) }}</span>
                                             </div>
-                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13.5px;">
-                                                <span class="text-muted">GST Status</span>
+                                            @if($txDiscount > 0)
+                                            <div class="d-flex justify-content-between py-1 text-success" style="font-size: 13px;">
+                                                <span>Discount Applied:</span>
+                                                <span class="fw-bold">- ₹{{ number_format($txDiscount, 0) }}</span>
+                                            </div>
+                                            @endif
+                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13px;">
+                                                <span class="text-muted">GST Status:</span>
                                                 @if($txTax > 0)
                                                     <span class="badge bg-light text-dark border" style="font-size: 11px; font-weight: 500;">
                                                         With GST ({{ (float)($tx['gst_rate'] ?? 18) }}%): ₹{{ number_format($txTax, 2) }}
@@ -617,7 +661,7 @@
                                             </div>
                                             <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
                                             <div class="d-flex justify-content-between py-1 align-items-center">
-                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount</span>
+                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount:</span>
                                                 <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($txTotal, 0) }}</strong>
                                             </div>
                                         </div>
@@ -648,6 +692,80 @@
                                     $itemTotal = (float)($historyItem->total_amount ?? $historyItem->price ?? 0);
                                     $pStart = $historyItem->start_date ? \Carbon\Carbon::parse($historyItem->start_date)->format('d M Y') : 'N/A';
                                     $pEnd = $historyItem->end_date ? \Carbon\Carbon::parse($historyItem->end_date)->format('d M Y') : 'N/A';
+                                    
+                                    $histMonths = 1;
+                                    if ($historyItem->start_date && $historyItem->end_date) {
+                                        $dStart = \Carbon\Carbon::parse($historyItem->start_date);
+                                        $dEnd = \Carbon\Carbon::parse($historyItem->end_date);
+                                        $histMonths = max(1, (int)round($dStart->diffInDays($dEnd) / 30));
+                                    }
+                                    $histRate = $histMonths > 0 ? round($itemTotal / $histMonths, 2) : $itemTotal;
+                                @endphp
+                                <div class="position-relative mb-4">
+                                    <div class="position-absolute d-flex align-items-center justify-content-center text-white" 
+                                         style="left: -35px; top: 18px; width: 22px; height: 22px; border-radius: 50%; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; box-shadow: 0 0 0 4px {{ $isFirst ? '#d1fae5' : '#dbeafe' }}; font-size: 10px;">
+                                        <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                    </div>
+                                    <div class="card border rounded-3 p-3 shadow-sm bg-white" style="border-color: #e2e8f0 !important; border-radius: 12px;">
+                                        <div class="d-flex justify-content-between align-items-start mb-2">
+                                            <div class="d-flex align-items-center">
+                                                <span class="rounded-circle d-flex align-items-center justify-content-center text-white me-2" 
+                                                      style="width: 24px; height: 24px; background-color: {{ $isFirst ? '#10b981' : '#3b82f6' }}; font-size: 11px;">
+                                                    <i class="fas {{ $isFirst ? 'fa-check' : 'fa-history' }}"></i>
+                                                </span>
+                                                <h6 class="fw-bold mb-0 text-dark" style="font-size: 15px;">Transaction Completed</h6>
+                                            </div>
+                                            <div class="text-end">
+                                                <div class="fw-bold text-dark" style="font-size: 18px; line-height: 1.2;">₹{{ number_format($itemTotal, 0) }}</div>
+                                                <div class="text-muted" style="font-size: 11px; font-weight: 700; letter-spacing: 0.5px;">VIA CASH</div>
+                                            </div>
+                                        </div>
+                                        <div class="rounded-2 p-2 px-3 my-2 d-flex justify-content-between align-items-center" style="background-color: #f8fafc; border: 1px dashed #cbd5e1; font-size: 13px;">
+                                            <span class="text-muted"><i class="far fa-calendar-alt me-2 text-muted"></i> Coverage Period</span>
+                                            <strong class="text-dark">{{ $pStart }} &rarr; {{ $pEnd }} <span class="badge bg-secondary-subtle text-dark border ms-1 fw-bold">({{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }})</span></strong>
+                                        </div>
+                                        <div class="rounded-2 p-2 px-3 mb-2 d-flex justify-content-between align-items-center" style="background-color: #fff7ed; border: 1px solid #fed7aa; font-size: 13px;">
+                                            <span style="color: #9a3412;"><i class="fas fa-calculator me-1"></i> <strong>Duration & Math:</strong></span>
+                                            <span class="fw-bold font-monospace" style="color: #ea580c; font-size: 13.5px;">
+                                                ₹{{ number_format($histRate, 0) }} &times; {{ $histMonths }} {{ $histMonths > 1 ? 'Months' : 'Month' }} = ₹{{ number_format($itemTotal, 0) }}
+                                            </span>
+                                        </div>
+                                        <div class="pt-1">
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Rate per Month:</span>
+                                                <span class="fw-semibold text-dark">₹{{ number_format($histRate, 0) }} / Month</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1" style="font-size: 13px;">
+                                                <span class="text-muted">Plan Base Amount:</span>
+                                                <span class="fw-semibold text-dark">₹{{ number_format($itemTotal, 0) }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between py-1 align-items-center" style="font-size: 13px;">
+                                                <span class="text-muted">GST Status:</span>
+                                                <span class="badge bg-light text-muted border" style="font-size: 11px; font-weight: 500;">Without GST</span>
+                                            </div>
+                                            <hr class="my-2" style="border-top: 1px dashed #e2e8f0;">
+                                            <div class="d-flex justify-content-between py-1 align-items-center">
+                                                <span class="fw-bold text-dark" style="font-size: 14px;">Total Amount:</span>
+                                                <strong style="color: #ea580c; font-size: 17px;">₹{{ number_format($itemTotal, 0) }}</strong>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2" style="border-top: 1px solid #f1f5f9; font-size: 12px;">
+                                            <div class="text-muted d-flex align-items-center">
+                                                <i class="fas fa-tag text-danger me-2"></i>
+                                                <span class="fw-semibold text-dark me-1">Note:</span>
+                                                <span class="text-muted">Subscription Plan: {{ $historyItem->name }}</span>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="text-muted font-monospace">Txn Ref: {{ $historyItem->id }}</span>
+                                                <a href="{{ route('plans.invoice.pdf', $historyItem->id) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 11px; border-radius: 4px;">
+                                                    <i class="fas fa-file-pdf text-danger me-1"></i> Invoice
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
                                 @endphp
                                 <div class="position-relative mb-4">
                                     <div class="position-absolute d-flex align-items-center justify-content-center text-white" 
@@ -815,7 +933,9 @@
             finalBaseInput.disabled = false;
             newEndDateInput.disabled = false;
             renewalDateInput.value = anchorRenewalDateStr;
-            finalBaseInput.value = (unitPrice * (parseInt(cyclesSelect.value) || 1)).toFixed(2);
+            const cycles = parseInt(cyclesSelect.value) || 1;
+            finalBaseInput.value = (unitPrice * cycles).toFixed(2);
+            newEndDateInput.value = stepForwardAnchorDate(anchorRenewalDateStr, originalAnchorDay, currentBillingDuration, cycles);
             notesWrapper.classList.remove('d-none');
         } else if (mode === 'reset_anchor') {
             cyclesSelect.value = 1;
