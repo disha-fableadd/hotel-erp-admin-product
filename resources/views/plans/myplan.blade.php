@@ -215,8 +215,8 @@
 
                 <!-- Right Total Amount Column (Locked to right side, never wraps) -->
                 <div class="flex-shrink-0 text-center ms-md-3" style="background-color: rgba(255,255,255,0.15); padding: 7px 18px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); min-width: 175px;">
-                    <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; margin-bottom: 2px; font-weight: 600;">Total Amount</div>
-                    <h3 class="mb-0 text-white" style="font-weight: 700; font-size: 23px;">₹{{ number_format($plan->total_amount ?? ($plan->price ?? 0), 2) }}</h3>
+                    <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; margin-bottom: 2px; font-weight: 600;">Renewal Amount</div>
+                    <h3 class="mb-0 text-white" style="font-weight: 700; font-size: 23px;">₹{{ number_format($displayRenewalAmount, 2) }}</h3>
                     <div style="font-size: 11.5px; color: #ffd166; font-weight: 600; margin-top: 1px;">
                         @if($plan->duration == 'month')
                             1 Month
@@ -671,44 +671,42 @@
     <!-- Plan History Modal (Matches Exact Super Admin Transaction History Design - Image 5) -->
     <div class="modal fade" id="planHistoryModal" tabindex="-1" aria-labelledby="planHistoryModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
-                <div class="modal-header border-bottom-0 pt-4 pb-2 px-4 d-flex justify-content-between align-items-center">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 12px; overflow: hidden;">
+                <div class="modal-header border-bottom py-2.5 px-3 d-flex justify-content-between align-items-center" style="background-color: #f8fafc;">
                     <div>
                         <div class="d-flex align-items-center">
-                            <span class="rounded-circle p-2 me-2 d-flex align-items-center justify-content-center" style="width: 34px; height: 34px; background-color: #ffedd5; color: #ea580c;">
-                                <i class="fas fa-history" style="font-size: 14px;"></i>
+                            <span class="rounded-circle me-2 d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; background-color: #ffedd5; color: #ea580c;">
+                                <i class="fas fa-history" style="font-size: 12px;"></i>
                             </span>
-                            <h5 class="modal-title fw-bold text-dark mb-0" id="planHistoryModalLabel">Transaction History</h5>
-                            <span class="badge ms-2" style="background-color: #ffedd5; color: #ea580c; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 4px;">ERP</span>
+                            <h6 class="modal-title fw-bold text-dark mb-0" id="planHistoryModalLabel" style="font-size: 15px;">Plan History</h6>
+                            <span class="badge ms-2" style="background-color: #ffedd5; color: #ea580c; font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 4px;">ERP</span>
                         </div>
-                        <div class="text-muted ms-1 mt-1" style="font-size: 12px;">{{ auth()->user()->name ?? 'disha' }} ({{ auth()->user()->email ?? 'client' }})</div>
+                        <div class="text-muted ms-1" style="font-size: 11px;">{{ auth()->user()->name ?? 'disha' }} ({{ auth()->user()->email ?? 'client' }})</div>
                     </div>
                     <button type="button" class="btn-close-custom btn-close-dark-style" data-bs-dismiss="modal" aria-label="Close">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
-                <div class="modal-body px-4 py-3">
-                    <!-- Top Summary Stats (Matches Image 5) -->
-                    <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
-                        <div class="p-2 px-3 rounded-3 d-flex align-items-center gap-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; min-width: 150px;">
-                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #eff6ff; color: #3b82f6;">
+                <div class="modal-body px-3 py-2.5" style="max-height: 75vh; overflow-y: auto;">
+                    <!-- Top Summary Stats -->
+                    <div class="d-flex align-items-center gap-2 mb-2.5 flex-wrap">
+                        <div class="py-1.5 px-2.5 rounded-3 d-flex align-items-center gap-2" style="background-color: #f8fafc; border: 1px solid #e2e8f0;">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; background-color: #eff6ff; color: #3b82f6; font-size: 12px;">
                                 <i class="far fa-clock"></i>
                             </div>
                             <div>
-                                <div class="text-muted" style="font-size: 11px; font-weight: 500;">Status</div>
-                                <div>
-                                    <span class="badge rounded-pill" style="background-color: #ffedd5; color: #ea580c; border: 1px solid #fed7aa; padding: 3px 10px; font-size: 11px; font-weight: 600;">Active</span>
-                                </div>
+                                <div class="text-muted" style="font-size: 10px; font-weight: 500; line-height: 1.1;">Status</div>
+                                <span class="badge rounded-pill" style="background-color: #ffedd5; color: #ea580c; border: 1px solid #fed7aa; padding: 2px 8px; font-size: 10px; font-weight: 600;">Active</span>
                             </div>
                         </div>
 
-                        <div class="p-2 px-3 rounded-3 d-flex align-items-center gap-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; min-width: 170px;">
-                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; background-color: #ecfdf5; color: #10b981;">
+                        <div class="py-1.5 px-2.5 rounded-3 d-flex align-items-center gap-2" style="background-color: #f8fafc; border: 1px solid #e2e8f0;">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 28px; height: 28px; background-color: #ecfdf5; color: #10b981; font-size: 12px;">
                                 <i class="fas fa-sync-alt"></i>
                             </div>
                             <div>
-                                <div class="text-muted" style="font-size: 11px; font-weight: 500;">Recurring Rate:</div>
-                                <div class="fw-bold text-dark" style="font-size: 17px;">₹{{ number_format($unitRenewalPrice, 0) }}</div>
+                                <div class="text-muted" style="font-size: 10px; font-weight: 500; line-height: 1.1;">Recurring Rate</div>
+                                <div class="fw-bold text-dark" style="font-size: 14px; line-height: 1.2;">₹{{ number_format($unitRenewalPrice, 0) }}</div>
                             </div>
                         </div>
                     </div>
