@@ -44,27 +44,62 @@
         color: #212529 !important;
         transform: scale(1.08);
     }
+
+    /* Compact scroll-free features grid */
+    .features-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+        gap: 6px 8px;
+    }
+    .feature-chip {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 6px 10px;
+        display: flex;
+        align-items: center;
+        transition: all 0.15s ease-in-out;
+    }
+    .feature-chip:hover {
+        background: #ffffff;
+        border-color: #cbd5e1;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+        transform: translateY(-1px);
+    }
+    .feature-check-icon {
+        width: 18px;
+        height: 18px;
+        min-width: 18px;
+        border-radius: 50%;
+        background-color: #e6f9ed;
+        color: #16a34a;
+        font-size: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-right: 8px;
+    }
 </style>
-<div class="content">
-    <div class="page-header d-flex justify-content-between align-items-center mb-4">
+<div class="content py-2 px-3">
+    <div class="page-header d-flex justify-content-between align-items-center mb-2 pb-1">
         <div class="page-title">
-            <h4 style="font-weight: 700; color: #333; margin-bottom: 5px;">My Plan Details</h4>
-            <h6 style="color: #777; font-weight: 400;">Overview of your active subscription plan and limits</h6>
+            <h4 style="font-weight: 700; color: #1e293b; margin-bottom: 2px; font-size: 18px;">My Plan Details</h4>
+            <span style="color: #64748b; font-size: 12px;">Overview of your active subscription plan and limits</span>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-            <button type="button" class="btn text-white fw-semibold" style="background-color: #eb5e28; border-radius: 6px;" data-bs-toggle="modal" data-bs-target="#invoicesListModal">
+            <button type="button" class="btn text-white fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="background-color: #eb5e28; border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#invoicesListModal">
                 <i class="fas fa-file-pdf me-1"></i> Download Invoice
             </button>
-            <button type="button" class="btn btn-outline-success fw-semibold" style="border-radius: 6px;" data-bs-toggle="modal" data-bs-target="#renewPlanModal">
+            <button type="button" class="btn btn-outline-success fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#renewPlanModal">
                 <i class="fas fa-sync-alt me-1"></i> Renew Plan
             </button>
-            <!-- <button type="button" class="btn text-white fw-semibold" style="background: linear-gradient(135deg, #6366f1, #4f46e5); border-radius: 6px;" data-bs-toggle="modal" data-bs-target="#upgradePlanModal" onclick="loadUpgradePlans()">
+            <!-- <button type="button" class="btn text-white fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="background: linear-gradient(135deg, #6366f1, #4f46e5); border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#upgradePlanModal" onclick="loadUpgradePlans()">
                 <i class="fas fa-arrow-up me-1"></i> Upgrade Plan
             </button> -->
-            <button type="button" class="btn" data-bs-toggle="modal" data-bs-target="#planHistoryModal" style="color: #24355c; border: 1px solid #24355c; background-color: #fff; font-weight: 600; border-radius: 6px;">
+            <button type="button" class="btn btn-sm px-3 py-1.5 shadow-sm" data-bs-toggle="modal" data-bs-target="#planHistoryModal" style="color: #24355c; border: 1px solid #24355c; background-color: #fff; font-weight: 600; border-radius: 6px; font-size: 12px;">
                 <i class="fas fa-history me-1"></i> Plan History
             </button>
-            <a href="javascript:history.back()" class="btn" style="background-color: #d27936; color: #fff; font-weight: 600; border-radius: 6px;">
+            <a href="javascript:history.back()" class="btn btn-sm px-3 py-1.5 shadow-sm" style="background-color: #d27936; color: #fff; font-weight: 600; border-radius: 6px; font-size: 12px;">
                 <i class="fas fa-arrow-left me-1"></i> Back
             </a>
         </div>
@@ -136,53 +171,53 @@
         $initialTotalPayable = round($initialExpectedBase + $initialTaxAmount, 2);
     @endphp
 
-    <div class="card mb-4 border-0" style="background: linear-gradient(to right, #24355c, #d27936); color: white; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
-        <div class="card-body p-4">
-            <div class="d-flex justify-content-between align-items-center flex-wrap flex-md-nowrap gap-3">
+    <div class="card mb-2.5 border-0 shadow-sm" style="background: linear-gradient(135deg, #1e293b 0%, #24355c 50%, #d27936 100%); color: white; border-radius: 10px;">
+        <div class="card-body py-2.5 px-3.5">
+            <div class="d-flex justify-content-between align-items-center flex-wrap flex-md-nowrap gap-2">
                 <div class="flex-grow-1" style="min-width: 0;">
-                    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
-                        <h2 class="mb-0 text-white me-2 text-capitalize" style="font-weight: 700;">{{ $plan->name }}</h2>
+                    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                        <h3 class="mb-0 text-white text-capitalize" style="font-weight: 700; font-size: 21px;">{{ $plan->name }}</h3>
                         @if($planDaysRemaining <= 30)
-                        <span class="badge rounded-pill" style="background-color: rgba(243, 156, 18, 0.2); color: #ffd166; border: 1px solid #ffd166; padding: 6px 12px; font-weight: 600;">
-                            <i class="fas fa-exclamation-triangle me-1"></i> Expiring Soon ({{ $planDaysRemaining > 0 ? $planDaysRemaining . ' days left' : 'Expired' }})
+                        <span class="badge rounded-pill" style="background-color: rgba(243, 156, 18, 0.25); color: #ffd166; border: 1px solid #ffd166; padding: 3px 10px; font-weight: 600; font-size: 11px;">
+                            <i class="fas fa-exclamation-triangle me-1"></i> {{ $planDaysRemaining > 0 ? $planDaysRemaining . ' days left' : 'Expired' }}
                         </span>
                         @endif
-                        <span class="badge rounded-pill" style="background-color: rgba(255, 255, 255, 0.15); color: #fff; border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; font-weight: 600; font-size: 12px;">
-                            Renewal Price: ₹{{ number_format($displayRenewalAmount, 2) }}
+                        <span class="badge rounded-pill" style="background-color: rgba(255, 255, 255, 0.18); color: #fff; border: 1px solid rgba(255, 255, 255, 0.35); padding: 3px 10px; font-weight: 600; font-size: 11px;">
+                            Renewal: ₹{{ number_format($displayRenewalAmount, 2) }}
                         </span>
                     </div>
 
-                    <p class="mb-3 text-capitalize" style="opacity: 0.85; font-size: 14px;">{{ $plan->subtitle ?? ('Purchased By ' . (auth()->user()->name ?? 'Radhi Lakhani')) }}</p>
+                    <div class="mb-1.5 text-capitalize" style="opacity: 0.85; font-size: 12.5px;">{{ $plan->subtitle ?? ('Purchased By ' . (auth()->user()->name ?? 'Radhi Lakhani')) }}</div>
 
                     <!-- Row 1: Dates & Anchor -->
-                    <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center mb-2" style="font-size: 13px; font-weight: 500;">
-                        <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> Start Date: <strong>{{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</strong></div>
-                        <div><i class="far fa-calendar-alt" style="color: #ffd166;"></i> End Date: <strong>{{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</strong></div>
-                        <div><i class="fas fa-anchor" style="color: #ffd166;"></i> Billing Anchor Day: <strong>{{ $anchorDay }}th of month</strong></div>
-                        <div><i class="fas fa-calendar-check" style="color: #ffd166;"></i> New Renewal Date: <strong class="text-white">{{ $extendedRenewalDate }}</strong></div>
+                    <div class="d-flex gap-3 row-gap-1 flex-wrap align-items-center mb-1" style="font-size: 12px; font-weight: 500;">
+                        <span><i class="far fa-calendar-alt text-warning me-1"></i> <strong>Start:</strong> {{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : 'N/A' }}</span>
+                        <span><i class="far fa-calendar-alt text-warning me-1"></i> <strong>End:</strong> {{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : 'N/A' }}</span>
+                        <span><i class="fas fa-anchor text-warning me-1"></i> <strong>Billing Anchor Day:</strong> {{ $anchorDay }}th of month</span>
+                        <span><i class="fas fa-calendar-check text-warning me-1"></i> <strong>New Renewal Date:</strong> <strong class="text-white">{{ $extendedRenewalDate }}</strong></span>
                     </div>
 
                     <!-- Row 2: Renewal Mode with Amount & Limits -->
-                    <div class="d-flex gap-3 gap-md-4 flex-wrap align-items-center" style="font-size: 13px; font-weight: 500;">
-                        <div>
-                            <span class="badge rounded-pill" style="background: rgba(255, 209, 102, 0.25); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.45); padding: 5px 12px; font-size: 12px; font-weight: 600;">
+                    <div class="d-flex gap-3 row-gap-1 flex-wrap align-items-center" style="font-size: 12px; font-weight: 500;">
+                        <span>
+                            <span class="badge rounded-pill" style="background: rgba(255, 209, 102, 0.25); color: #ffd166; border: 1px solid rgba(255, 209, 102, 0.45); padding: 3px 10px; font-size: 11px; font-weight: 600;">
                                 <i class="fas fa-anchor me-1"></i> Renewal Mode: {{ $displayRenewalMode }} (₹{{ number_format($displayRenewalAmount, 2) }})
                             </span>
-                        </div>
+                        </span>
                         @if($plan->user_limit)
-                        <div><i class="fas fa-users" style="color: #ffd166;"></i> User Limit: <strong>{{ $plan->user_limit }}</strong></div>
+                        <span><i class="fas fa-users text-warning me-1"></i> <strong>User Limit:</strong> {{ $plan->user_limit }}</span>
                         @endif
                         @if($plan->branch_limit)
-                        <div><i class="fas fa-building" style="color: #ffd166;"></i> Branch Limit: <strong>{{ $plan->branch_limit }}</strong></div>
+                        <span><i class="fas fa-building text-warning me-1"></i> <strong>Branch Limit:</strong> {{ $plan->branch_limit }}</span>
                         @endif
                     </div>
                 </div>
 
                 <!-- Right Total Amount Column (Locked to right side, never wraps) -->
-                <div class="flex-shrink-0 text-center ms-md-3" style="background-color: rgba(255,255,255,0.15); padding: 18px 28px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); min-width: 170px;">
-                    <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; margin-bottom: 5px; font-weight: 600;">Total Amount</div>
-                    <h2 class="mb-1 text-white" style="font-weight: 700; font-size: 28px;">₹{{ number_format($plan->total_amount ?? ($plan->price ?? 0), 2) }}</h2>
-                    <div style="font-size: 13px; color: #ffd166; font-weight: 500;">
+                <div class="flex-shrink-0 text-center ms-md-3" style="background-color: rgba(255,255,255,0.15); padding: 7px 18px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); min-width: 175px;">
+                    <div style="font-size: 10px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.85; margin-bottom: 2px; font-weight: 600;">Total Amount</div>
+                    <h3 class="mb-0 text-white" style="font-weight: 700; font-size: 23px;">₹{{ number_format($plan->total_amount ?? ($plan->price ?? 0), 2) }}</h3>
+                    <div style="font-size: 11.5px; color: #ffd166; font-weight: 600; margin-top: 1px;">
                         @if($plan->duration == 'month')
                             1 Month
                         @elseif($plan->duration == 'year')
@@ -196,29 +231,159 @@
         </div>
     </div>
 
-    <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px; border: 1px solid #f1f1f1 !important;">
-        <div class="card-header bg-white border-bottom-0 pt-4 pb-2 px-4">
-            <h5 style="font-weight: 700; color: #333; font-size: 16px;">
-                <i class="fas fa-check-circle text-success me-2" style="font-size: 18px;"></i> Included Features
-            </h5>
+    <div class="card border-0 shadow-sm mb-1" style="border-radius: 10px; border: 1px solid #e2e8f0 !important; background: #ffffff;">
+        <div class="card-header bg-white border-bottom py-2 px-3 d-flex align-items-center justify-content-between">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fas fa-check-circle text-success" style="font-size: 15px;"></i>
+                <h6 class="mb-0 fw-bold" style="color: #1e293b; font-size: 13.5px;">Included Features</h6>
+            </div>
+            <span class="badge" style="background-color: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; font-size: 11px; padding: 2px 8px; font-weight: 600; border-radius: 20px;">
+                <i class="fas fa-shield-alt me-1"></i> {{ is_array($plan->features) ? count($plan->features) : 0 }} Modules Active
+            </span>
         </div>
-        <div class="card-body p-4">
-            <div class="row">
+        <div class="card-body p-2.5">
             @if(is_array($plan->features) && count($plan->features) > 0)
-                @foreach($plan->features as $feature)
-                    <div class="col-md-3 col-sm-6 mb-3">
-                        <div class="p-3 h-100" style="background-color: #fafbfc; border-radius: 8px; border: 1px solid #f1f1f1; color: #555; font-weight: 500;">
-                            <i class="fas fa-check text-success me-2" style="background-color: #e6f9ed; padding: 5px; border-radius: 50%; font-size: 10px;"></i> {{ $feature }}
+                <div class="features-grid">
+                    @foreach($plan->features as $feature)
+                        <div class="feature-chip">
+                            <span class="feature-check-icon">
+                                <i class="fas fa-check"></i>
+                            </span>
+                            <span class="text-truncate fw-medium" style="color: #334155; font-size: 12px;" title="{{ $feature }}">
+                                {{ $feature }}
+                            </span>
                         </div>
-                    </div>
-                @endforeach
+                    @endforeach
+                </div>
             @else
-                <div class="col-md-12 mb-3">
-                    <div class="p-3" style="background-color: #fafbfc; border-radius: 8px; border: 1px solid #f1f1f1; color: #555; font-weight: 500;">
-                        <i class="fas fa-check text-success me-2" style="background-color: #e6f9ed; padding: 5px; border-radius: 50%; font-size: 10px;"></i> All standard features active for this plan.
-                    </div>
+                <div class="p-2 text-center text-muted" style="font-size: 12px;">
+                    <i class="fas fa-check-circle text-success me-1"></i> All standard features active for this plan.
                 </div>
             @endif
+        </div>
+    </div>
+
+    <!-- Transaction History Card on Page -->
+    <div class="card border-0 shadow-sm mt-3" style="border-radius: 10px; border: 1px solid #e2e8f0 !important;">
+        <div class="card-header bg-white border-bottom-0 pt-3 pb-2 px-3.5 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h5 style="font-weight: 700; color: #1e293b; font-size: 15px; margin: 0;">
+                    <i class="fas fa-file-invoice-dollar me-2" style="font-size: 16px; color: #24355c;"></i> Transaction History
+                </h5>
+                <small style="color: #64748b; font-size: 12px;">Verified subscription & renewal payment transactions</small>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge" style="background-color: #f1f5f9; color: #24355c; font-weight: 600; padding: 6px 12px; font-size: 12px; border-radius: 6px; border: 1px solid #e2e8f0;">
+                    <i class="fas fa-receipt me-1"></i> {{ count($transactions ?? []) }} Transactions
+                </span>
+                <button type="button" class="btn btn-sm" style="color: #24355c; border: 1px solid #24355c; background-color: #fff; font-weight: 600; border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#transactionHistoryModal">
+                    <i class="fas fa-expand-alt me-1"></i> View Full Details
+                </button>
+            </div>
+        </div>
+        <div class="card-body p-3">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" style="border-collapse: separate; border-spacing: 0 6px;">
+                    <thead>
+                        <tr style="background-color: #f8fafc; font-size: 12px; color: #475569;">
+                            <th style="font-weight: 700; padding: 10px 12px; border-top-left-radius: 6px; border-bottom-left-radius: 6px;"># Txn ID</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Payment Ref ID</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Method</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Type</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Amount</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Period / Description</th>
+                            <th style="font-weight: 700; padding: 10px 12px;">Date & Time</th>
+                            <th style="font-weight: 700; padding: 10px 12px; border-top-right-radius: 6px; border-bottom-right-radius: 6px;">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($transactions ?? [] as $tx)
+                            @php
+                                $txData = (array) $tx;
+                                $status = strtolower($txData['status'] ?? 'pending');
+                                $paymentMethod = $txData['payment_method'] ?? 'Razorpay';
+                                $paymentType = $txData['payment_type'] ?? 'renewal';
+                                $amount = (float)($txData['total_amount'] ?? ($txData['amount'] ?? 0));
+                            @endphp
+                            <tr style="background-color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.03); border: 1px solid #f1f5f9;">
+                                <td style="font-weight: 700; color: #24355c; font-size: 12px; padding: 10px 12px; border-top-left-radius: 6px; border-bottom-left-radius: 6px;">
+                                    #{{ $txData['id'] ?? '-' }}
+                                </td>
+                                <td style="padding: 10px 12px; font-size: 12px;">
+                                    @if(!empty($txData['razorpay_payment_id']))
+                                        <code style="color: #0d6efd; background-color: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-family: monospace;">{{ $txData['razorpay_payment_id'] }}</code>
+                                    @else
+                                        <span class="badge bg-light text-muted" style="border: 1px solid #e2e8f0; font-weight: 500;">Direct / Admin</span>
+                                    @endif
+                                </td>
+                                <td style="padding: 10px 12px; font-size: 12px;">
+                                    @if(strtolower($paymentMethod) == 'razorpay' || str_contains(strtolower($paymentMethod), 'razorpay'))
+                                        <span class="badge" style="background-color: #02042b; color: #fff; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-credit-card me-1"></i> Razorpay
+                                        </span>
+                                    @else
+                                        <span class="badge" style="background-color: #64748b; color: #fff; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-money-bill-wave me-1"></i> {{ ucfirst($paymentMethod) }}
+                                        </span>
+                                    @endif
+                                </td>
+                                <td style="padding: 10px 12px; font-size: 12px;">
+                                    @if(strtolower($paymentType) == 'renewal')
+                                        <span class="badge" style="background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-sync-alt me-1"></i> Renewal
+                                        </span>
+                                    @else
+                                        <span class="badge" style="background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-shopping-cart me-1"></i> Purchase
+                                        </span>
+                                    @endif
+                                </td>
+                                <td style="font-weight: 700; color: #16a34a; font-size: 13px; padding: 10px 12px;">
+                                    ₹{{ number_format($amount, 2) }}
+                                    @if(!empty($txData['tax_amount']) && (float)$txData['tax_amount'] > 0)
+                                        <br><small class="text-muted" style="font-size: 10px; font-weight: normal;">Base: ₹{{ number_format((float)($txData['base_amount'] ?? 0), 2) }} + GST: ₹{{ number_format((float)$txData['tax_amount'], 2) }}</small>
+                                    @endif
+                                </td>
+                                <td style="color: #475569; font-size: 12px; padding: 10px 12px;">
+                                    @if(!empty($txData['period_start']) && !empty($txData['period_end']))
+                                        <div><i class="far fa-calendar-check text-muted me-1"></i> {{ \Carbon\Carbon::parse($txData['period_start'])->format('d-m-Y') }} to {{ \Carbon\Carbon::parse($txData['period_end'])->format('d-m-Y') }}</div>
+                                    @elseif(!empty($txData['created_at']))
+                                        <div><i class="far fa-calendar-check text-muted me-1"></i> {{ \Carbon\Carbon::parse($txData['created_at'])->format('d-m-Y') }} to {{ \Carbon\Carbon::parse($txData['created_at'])->addYear()->format('d-m-Y') }}</div>
+                                    @else
+                                        <div>{{ $txData['description'] ?? 'Plan Subscription' }}</div>
+                                    @endif
+                                </td>
+                                <td style="color: #64748b; font-size: 12px; padding: 10px 12px;">
+                                    {{ !empty($txData['created_at']) ? \Carbon\Carbon::parse($txData['created_at'])->timezone('Asia/Kolkata')->format('d M Y, h:i A') : 'N/A' }}
+                                </td>
+                                <td style="padding: 10px 12px; border-top-right-radius: 6px; border-bottom-right-radius: 6px;">
+                                    @if($status === 'paid' || $status === 'completed' || $status === 'success')
+                                        <span class="badge" style="background-color: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-check-circle me-1"></i> Paid
+                                        </span>
+                                    @elseif($status === 'failed')
+                                        <span class="badge" style="background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-times-circle me-1"></i> Failed
+                                        </span>
+                                    @else
+                                        <span class="badge" style="background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-size: 11px; padding: 4px 8px; border-radius: 4px;">
+                                            <i class="fas fa-clock me-1"></i> {{ ucfirst($status) }}
+                                        </span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="text-center py-4" style="color: #64748b; border: none;">
+                                    <div class="py-3">
+                                        <i class="fas fa-receipt fa-2x text-muted mb-2"></i>
+                                        <div>No transaction history recorded yet.</div>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
