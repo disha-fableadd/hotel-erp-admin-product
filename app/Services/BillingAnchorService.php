@@ -102,16 +102,20 @@ class BillingAnchorService
             return (float) $plan->renewal_price;
         }
 
+        if (isset($plan->base_amount) && (float) $plan->base_amount > 0) {
+            return (float) $plan->base_amount;
+        }
+
+        if (isset($plan->price) && (float) $plan->price > 0) {
+            return (float) $plan->price;
+        }
+
         if (isset($plan->final_price) && (float) $plan->final_price > 0) {
             return (float) $plan->final_price;
         }
 
         if (isset($plan->total_amount) && (float) $plan->total_amount > 0) {
             return (float) $plan->total_amount;
-        }
-
-        if (isset($plan->price) && (float) $plan->price > 0) {
-            return (float) $plan->price;
         }
 
         return 0.0;
