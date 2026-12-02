@@ -90,9 +90,19 @@
             <button type="button" class="btn text-white fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="background-color: #eb5e28; border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#invoicesListModal">
                 <i class="fas fa-file-pdf me-1"></i> Download Invoice
             </button>
+            @php
+                $daysLeftForRenewBtn = 999;
+                try {
+                    if ($plan->end_date) {
+                        $daysLeftForRenewBtn = \Carbon\Carbon::now()->startOfDay()->diffInDays(\Carbon\Carbon::parse($plan->end_date)->startOfDay(), false);
+                    }
+                } catch (\Throwable $e) {}
+            @endphp
+            @if($daysLeftForRenewBtn <= 10)
             <button type="button" class="btn btn-outline-success fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#renewPlanModal">
                 <i class="fas fa-sync-alt me-1"></i> Renew Plan
             </button>
+            @endif
             <!-- <button type="button" class="btn text-white fw-semibold btn-sm px-3 py-1.5 shadow-sm" style="background: linear-gradient(135deg, #6366f1, #4f46e5); border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#upgradePlanModal" onclick="loadUpgradePlans()">
                 <i class="fas fa-arrow-up me-1"></i> Upgrade Plan
             </button> -->
@@ -276,7 +286,7 @@
                 <span class="badge" style="background-color: #f1f5f9; color: #24355c; font-weight: 600; padding: 6px 12px; font-size: 12px; border-radius: 6px; border: 1px solid #e2e8f0;">
                     <i class="fas fa-receipt me-1"></i> {{ count($transactions ?? []) }} Transactions
                 </span>
-                <button type="button" class="btn btn-sm" style="color: #24355c; border: 1px solid #24355c; background-color: #fff; font-weight: 600; border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#transactionHistoryModal">
+                <button type="button" class="btn btn-sm" style="color: #24355c; border: 1px solid #24355c; background-color: #fff; font-weight: 600; border-radius: 6px; font-size: 12px;" data-bs-toggle="modal" data-bs-target="#planHistoryModal">
                     <i class="fas fa-expand-alt me-1"></i> View Full Details
                 </button>
             </div>
